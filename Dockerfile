@@ -37,7 +37,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 # ============================================================
 # Stage 4: Final production runtime image
 # ============================================================
-FROM node:20-alpine AS production
+FROM node:24-alpine AS production
 
 WORKDIR /usr/src/app
 
