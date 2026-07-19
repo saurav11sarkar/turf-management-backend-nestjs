@@ -173,6 +173,16 @@ export class SlotService {
     };
   }
 
+  async updateSingleSlot(id: string, updateSlotDto: UpdateSlotDto) {
+    const isExist = await this.slotModel.findById(id);
+    if (!isExist) throw new HttpException('not found', 404);
+    const result = await this.slotModel.findByIdAndUpdate(id, updateSlotDto, {
+      new: true,
+    });
+    if (!result) throw new HttpException('not found', 404);
+    return result;
+  }
+
   async deleteSlot(id: string) {
     const result = await this.slotModel.findByIdAndDelete(id);
     if (!result) throw new HttpException('not found', 404);

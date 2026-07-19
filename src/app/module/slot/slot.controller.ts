@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Req,
   UseGuards,
   UseInterceptors,
@@ -104,7 +105,7 @@ export class SlotController {
     };
   }
 
-  @Patch(':id')
+  @Put(':id')
   @ApiOperation({
     summary:
       'Update slot (propagates changes to every unbooked slot with the same day + slotTime pattern in that month)',
@@ -126,6 +127,24 @@ export class SlotController {
     );
     return {
       message: `${result.modified} slot(s) updated successfully for the month`,
+      data: result,
+    };
+  }
+
+  @Patch(':id/single-slot')
+  @ApiOperation({ summary: 'Update single slot' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
+  @UseInterceptors(AnyFilesInterceptor())
+  @HttpCode(HttpStatus.OK)
+  async updateSingleSlot(
+    @Param('id') id: string,
+    @Body() updateSlotDto: UpdateSlotDto,
+  ) {
+    const result = await this.slotService.updateSingleSlot(id, updateSlotDto);
+    return {
+      message: 'Slot updated successfully',
       data: result,
     };
   }
