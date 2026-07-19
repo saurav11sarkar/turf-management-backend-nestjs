@@ -7,6 +7,7 @@ import config from './app/config';
 import { AuthModule } from './app/module/auth/auth.module';
 import { SlotModule } from './app/module/slot/slot.module';
 import { ReviewModule } from './app/module/review/review.module';
+import { BookingModule } from './app/module/booking/booking.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { ReviewModule } from './app/module/review/review.module';
     // WebhookModule,
     SlotModule,
     ReviewModule,
+    BookingModule,
   ],
   controllers: [AppController],
   providers: [AppService],

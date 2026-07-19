@@ -1,11 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   Min,
 } from 'class-validator';
 export enum Day {
@@ -29,6 +31,7 @@ export const SLOT_TIMES = [
   '07:00 PM - 08:30 PM',
   '08:30 PM - 10:00 PM',
   '10:00 PM - 11:30 PM',
+  '11:30 PM - 01:00 AM',
 ] as const;
 export class CreateSlotDto {
   @ApiProperty({
@@ -39,13 +42,38 @@ export class CreateSlotDto {
   @IsEnum(Day)
   day!: Day;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     enum: SLOT_TIMES,
     example: '08:30 AM - 10:00 AM',
-    description: 'Slot time',
+    description:
+      'Slot time. Leave empty to create every time slot of the day for the whole month.',
   })
+  @IsOptional()
   @IsString()
-  slotTime!: string;
+  slotTime?: string;
+
+  @ApiPropertyOptional({
+    example: 7,
+    description:
+      'Target month (1-12) to generate this slot for every matching weekday. Defaults to the current month.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  @Type(() => Number)
+  month?: number;
+
+  @ApiPropertyOptional({
+    example: 2026,
+    description:
+      'Target year to generate this slot for. Defaults to the current year.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(2000)
+  @Type(() => Number)
+  year?: number;
 
   @ApiPropertyOptional({
     example: 90,
@@ -75,7 +103,7 @@ export class CreateSlotDto {
   })
   @IsOptional()
   @IsBoolean()
-  @Type(() => Boolean)
+  @Transform(({ value }) => (value === 'false' ? false : Boolean(value)))
   available?: boolean;
 
   @ApiPropertyOptional({
@@ -84,7 +112,7 @@ export class CreateSlotDto {
   })
   @IsOptional()
   @IsBoolean()
-  @Type(() => Boolean)
+  @Transform(({ value }) => (value === 'false' ? false : Boolean(value)))
   isBooked?: boolean;
 
   @ApiPropertyOptional({

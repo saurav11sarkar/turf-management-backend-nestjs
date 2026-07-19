@@ -24,6 +24,7 @@ import type { Request } from 'express';
 import pick from '../../helpers/pick';
 import AuthGuard from '../../middlewares/auth.guard';
 import { CreateSlotDto } from './dto/create-slot.dto';
+import { UpdateSlotDto } from './dto/update-slot.dto';
 import { SlotService } from './slot.service';
 
 @ApiTags('slot')
@@ -32,7 +33,10 @@ export class SlotController {
   constructor(private readonly slotService: SlotService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Create slot' })
+  @ApiOperation({
+    summary:
+      'Create slot for the whole month (generates a slot for every matching weekday in the target month; omit slotTime to create every time slot of the day)',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin'))
@@ -45,7 +49,7 @@ export class SlotController {
     );
 
     return {
-      message: 'Slot created successfully',
+      message: `${result.created} slot(s) created successfully for the month`,
       data: result,
     };
   }
@@ -60,6 +64,7 @@ export class SlotController {
   @ApiQuery({ name: 'available', required: false })
   @ApiQuery({ name: 'isBooked', required: false })
   @ApiQuery({ name: 'note', required: false })
+  @ApiQuery({ name: 'date', required: false })
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'sortBy', required: false })
@@ -75,6 +80,7 @@ export class SlotController {
       'available',
       'isBooked',
       'note',
+      'date',
     ]);
     const params = pick(req.query, ['limit', 'page', 'sortBy', 'sortOrder']);
     const result = await this.slotService.getAllSlots(filters, params);
@@ -99,7 +105,10 @@ export class SlotController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Update slot' })
+  @ApiOperation({
+    summary:
+      'Update slot (propagates changes to every unbooked slot with the same day + slotTime pattern in that month)',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin'))
@@ -108,7 +117,7 @@ export class SlotController {
   async updateSlot(
     @Req() req: Request,
     @Param('id') id: string,
-    @Body() updateSlotDto: CreateSlotDto,
+    @Body() updateSlotDto: UpdateSlotDto,
   ) {
     const result = await this.slotService.updateSlot(
       req.user!.id,
@@ -116,7 +125,7 @@ export class SlotController {
       updateSlotDto,
     );
     return {
-      message: 'Slot updated successfully',
+      message: `${result.modified} slot(s) updated successfully for the month`,
       data: result,
     };
   }

@@ -11,6 +11,9 @@ export class Slot {
   @Prop()
   day!: string;
 
+  @Prop({ type: Date, required: true })
+  date!: Date;
+
   @Prop()
   slotTime!: string;
 
@@ -31,4 +34,4 @@ export class Slot {
 }
 
 export const SlotSchema = SchemaFactory.createForClass(Slot);
-SlotSchema.index({ user: 1, day: 1, slotTime: 1 }, { unique: true });
+SlotSchema.index({ user: 1, date: 1, slotTime: 1 }, { unique: true });
