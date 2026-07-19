@@ -19,6 +19,11 @@ const DAY_TO_WEEKDAY_INDEX: Record<Day, number> = {
   [Day.SATURDAY]: 6,
 };
 
+const stripUndefined = <T extends object>(obj: T): Partial<T> =>
+  Object.fromEntries(
+    Object.entries(obj).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+
 const getWeekdayDatesInMonth = (
   year: number,
   month: number,
@@ -133,7 +138,8 @@ export class SlotService {
       throw new HttpException('You are not authorized', 403);
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { month: _m, year: _y, ...updateFields } = updateSlotDto;
+    const { month: _m, year: _y, ...rest } = updateSlotDto;
+    const updateFields = stripUndefined(rest);
 
     const monthStart = new Date(
       Date.UTC(isExist.date.getUTCFullYear(), isExist.date.getUTCMonth(), 1),
@@ -173,12 +179,22 @@ export class SlotService {
     };
   }
 
-  async updateSingleSlot(id: string, updateSlotDto: UpdateSlotDto) {
+  async updateSingleSlot(
+    userId: string,
+    id: string,
+    updateSlotDto: UpdateSlotDto,
+  ) {
+    const user = await this.userModel.findById(userId);
+    if (!user) throw new HttpException('User not found', 404);
     const isExist = await this.slotModel.findById(id);
     if (!isExist) throw new HttpException('not found', 404);
-    const result = await this.slotModel.findByIdAndUpdate(id, updateSlotDto, {
-      new: true,
-    });
+    if (isExist.user.toString() !== user._id.toString())
+      throw new HttpException('You are not authorized', 403);
+    const result = await this.slotModel.findByIdAndUpdate(
+      id,
+      stripUndefined(updateSlotDto),
+      { new: true },
+    );
     if (!result) throw new HttpException('not found', 404);
     return result;
   }

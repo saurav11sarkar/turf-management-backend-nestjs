@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
@@ -33,12 +33,27 @@ export const SLOT_TIMES = [
   '10:00 PM - 11:30 PM',
   '11:30 PM - 01:00 AM',
 ] as const;
+
+const emptyToUndefined = ({ value }: { value: unknown }) =>
+  value === '' ? undefined : value;
+
+const emptyToUndefinedNumber = ({ value }: { value: unknown }) =>
+  value === '' || value === undefined ? undefined : Number(value);
+
+const emptyToUndefinedBoolean = ({ value }: { value: unknown }) =>
+  value === '' || value === undefined
+    ? undefined
+    : value === 'false'
+      ? false
+      : Boolean(value);
+
 export class CreateSlotDto {
   @ApiProperty({
     enum: Day,
     example: Day.MONDAY,
     description: 'Select the day of the week',
   })
+  @Transform(emptyToUndefined)
   @IsEnum(Day)
   day!: Day;
 
@@ -49,6 +64,7 @@ export class CreateSlotDto {
       'Slot time. Leave empty to create every time slot of the day for the whole month.',
   })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   slotTime?: string;
 
@@ -58,10 +74,10 @@ export class CreateSlotDto {
       'Target month (1-12) to generate this slot for every matching weekday. Defaults to the current month.',
   })
   @IsOptional()
+  @Transform(emptyToUndefinedNumber)
   @IsInt()
   @Min(1)
   @Max(12)
-  @Type(() => Number)
   month?: number;
 
   @ApiPropertyOptional({
@@ -70,9 +86,9 @@ export class CreateSlotDto {
       'Target year to generate this slot for. Defaults to the current year.',
   })
   @IsOptional()
+  @Transform(emptyToUndefinedNumber)
   @IsInt()
   @Min(2000)
-  @Type(() => Number)
   year?: number;
 
   @ApiPropertyOptional({
@@ -81,9 +97,9 @@ export class CreateSlotDto {
     description: 'Duration in minutes',
   })
   @IsOptional()
+  @Transform(emptyToUndefinedNumber)
   @IsNumber()
   @Min(1)
-  @Type(() => Number)
   durationMinutes?: number;
 
   @ApiPropertyOptional({
@@ -92,9 +108,9 @@ export class CreateSlotDto {
     description: 'Base consultation price',
   })
   @IsOptional()
+  @Transform(emptyToUndefinedNumber)
   @IsNumber()
   @Min(0)
-  @Type(() => Number)
   basePrice?: number;
 
   @ApiPropertyOptional({
@@ -102,8 +118,8 @@ export class CreateSlotDto {
     default: true,
   })
   @IsOptional()
+  @Transform(emptyToUndefinedBoolean)
   @IsBoolean()
-  @Transform(({ value }) => (value === 'false' ? false : Boolean(value)))
   available?: boolean;
 
   @ApiPropertyOptional({
@@ -111,14 +127,15 @@ export class CreateSlotDto {
     default: false,
   })
   @IsOptional()
+  @Transform(emptyToUndefinedBoolean)
   @IsBoolean()
-  @Transform(({ value }) => (value === 'false' ? false : Boolean(value)))
   isBooked?: boolean;
 
   @ApiPropertyOptional({
     example: 'Morning consultation',
   })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   note?: string;
 }

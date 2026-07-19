@@ -139,10 +139,15 @@ export class SlotController {
   @UseInterceptors(AnyFilesInterceptor())
   @HttpCode(HttpStatus.OK)
   async updateSingleSlot(
+    @Req() req: Request,
     @Param('id') id: string,
     @Body() updateSlotDto: UpdateSlotDto,
   ) {
-    const result = await this.slotService.updateSingleSlot(id, updateSlotDto);
+    const result = await this.slotService.updateSingleSlot(
+      req.user!.id,
+      id,
+      updateSlotDto,
+    );
     return {
       message: 'Slot updated successfully',
       data: result,
