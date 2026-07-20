@@ -1,13 +1,13 @@
-import { HttpAdapterHost, NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
-import cookieParser from 'cookie-parser';
 import { ValidationPipe } from '@nestjs/common';
+import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
 import dotenv from 'dotenv';
-import { UtilsInterceptor } from './app/utils/utils.interceptor';
-import { GlobalExceptionFilter } from './app/middlewares/globalErrors.filter';
 import express from 'express';
+import { AppModule } from './app.module';
 import config from './app/config';
+import { GlobalExceptionFilter } from './app/middlewares/globalErrors.filter';
+import { UtilsInterceptor } from './app/utils/utils.interceptor';
 dotenv.config();
 
 async function bootstrap() {
@@ -61,7 +61,7 @@ async function bootstrap() {
   });
 
   await app.listen(config.port, () => {
-    console.log(`Server is running on http://localhost:${config.port}`);
+    console.log(`Server is running on http://localhost:${config.port} saurav`);
     console.log(`Swagger: http://localhost:${config.port}/api/docs`);
   });
 }
