@@ -1,1 +1,40 @@
-export class CreateBookingDto {}
+import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { IsEmail, IsNotEmpty, IsNumber, IsString } from 'class-validator';
+
+export class CreateBookingDto {
+  @ApiProperty({ example: 'Saurav Sarkar' })
+  @IsString()
+  @IsNotEmpty()
+  fullName!: string;
+
+  @ApiProperty({ example: '+8801XXXXXXXXX' })
+  @IsString()
+  @IsNotEmpty()
+  mobileNumber!: string;
+
+  @ApiProperty({ example: 'saurav@example.com' })
+  @IsEmail({}, { message: 'Valid email is required' })
+  @IsNotEmpty()
+  email!: string;
+}
+
+export class VerifyBookingOtpDto {
+  @ApiProperty({ example: '123456' })
+  @IsString()
+  @IsNotEmpty()
+  otp!: string;
+}
+
+export class ConfirmBookingDto {
+  @ApiProperty({ example: 200 })
+  @IsNumber()
+  @IsNotEmpty()
+  @Type(() => Number)
+  paymentAmount!: number;
+
+  @ApiProperty({ example: 'TXN123456' })
+  @IsString()
+  @IsNotEmpty()
+  transactionId!: string;
+}

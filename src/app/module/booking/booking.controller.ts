@@ -1,34 +1,72 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { BookingService } from './booking.service';
-import { CreateBookingDto } from './dto/create-booking.dto';
-import { UpdateBookingDto } from './dto/update-booking.dto';
+import {
+  ConfirmBookingDto,
+  CreateBookingDto,
+  VerifyBookingOtpDto,
+} from './dto/create-booking.dto';
 
+@ApiTags('Booking')
 @Controller('booking')
 export class BookingController {
   constructor(private readonly bookingService: BookingService) {}
 
-  @Post()
-  create(@Body() createBookingDto: CreateBookingDto) {
-    return this.bookingService.create(createBookingDto);
+  @Post(':slotId/send-otp')
+  @ApiOperation({
+    summary: 'Submit customer details for a slot and send OTP to email',
+  })
+  @HttpCode(HttpStatus.OK)
+  async sendOtp(
+    @Param('slotId') slotId: string,
+    @Body() createBookingDto: CreateBookingDto,
+  ) {
+    const result = await this.bookingService.sendOtp(slotId, createBookingDto);
+    return {
+      message: 'OTP sent to your email',
+      data: result,
+    };
   }
 
-  @Get()
-  findAll() {
-    return this.bookingService.findAll();
+  @Post(':bookingId/verify-otp')
+  @ApiOperation({ summary: 'Verify OTP sent to email' })
+  @HttpCode(HttpStatus.OK)
+  async verifyOtp(
+    @Param('bookingId') bookingId: string,
+    @Body() verifyBookingOtpDto: VerifyBookingOtpDto,
+  ) {
+    const result = await this.bookingService.verifyOtp(
+      bookingId,
+      verifyBookingOtpDto,
+    );
+    return {
+      message: 'OTP verified successfully',
+      data: result,
+    };
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.bookingService.findOne(+id);
-  }
-
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateBookingDto: UpdateBookingDto) {
-    return this.bookingService.update(+id, updateBookingDto);
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.bookingService.remove(+id);
+  @Patch(':bookingId/confirm')
+  @ApiOperation({ summary: 'Submit payment details to confirm booking' })
+  @HttpCode(HttpStatus.OK)
+  async confirmBooking(
+    @Param('bookingId') bookingId: string,
+    @Body() confirmBookingDto: ConfirmBookingDto,
+  ) {
+    const result = await this.bookingService.confirmBooking(
+      bookingId,
+      confirmBookingDto,
+    );
+    return {
+      message: 'Booking confirmed successfully',
+      data: result,
+    };
   }
 }
