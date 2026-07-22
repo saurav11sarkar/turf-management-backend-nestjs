@@ -1,6 +1,9 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import buildWhereConditions from '../../helpers/buildWhereConditions';
+import paginationHelper, { IOptions } from '../../helpers/pagenation';
+import { IFilterParams } from '../../helpers/pick';
 import sendMailer from '../../helpers/sendMailer';
 import { Slot, SlotDocument } from '../slot/entities/slot.entity';
 import {
@@ -8,6 +11,7 @@ import {
   CreateBookingDto,
   VerifyBookingOtpDto,
 } from './dto/create-booking.dto';
+import { UpdateBookingDto } from './dto/update-booking.dto';
 import { Booking, BookingDocument } from './entities/booking.entity';
 
 const OTP_EXPIRY_MINUTES = 10;
@@ -59,6 +63,32 @@ export class BookingService {
     await sendMailer(createBookingDto.email, 'Booking OTP Verification', html);
 
     return { bookingId: booking._id };
+  }
+
+  async resetOtp(bookingId: string) {
+    const booking = await this.bookingModel.findById(bookingId);
+    if (!booking) {
+      throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
+    }
+    booking.otp = undefined;
+    booking.otpExpiry = undefined;
+    await booking.save();
+    const otp = this.generateOtp();
+    const otpExpiry = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
+    booking.otp = otp;
+    booking.otpExpiry = otpExpiry;
+    await booking.save();
+    const html = `
+    <div style="font-family: Arial; text-align: center;">
+      <h2 style="color:#4f46e5;">Booking OTP Reset</h2>
+      <p>Your OTP has been reset. Please use the new OTP to verify your booking.</p>
+      <h1 style="letter-spacing:4px;">${otp}</h1>
+      <p>This code will expire in ${OTP_EXPIRY_MINUTES} minutes.</p>
+    </div>
+  `;
+    await sendMailer(booking.email, 'Booking OTP Reset', html);
+
+    return booking;
   }
 
   async verifyOtp(bookingId: string, verifyBookingOtpDto: VerifyBookingOtpDto) {
@@ -116,6 +146,245 @@ export class BookingService {
       available: false,
     });
 
+    return this.withPaymentSummary(booking, slot);
+  }
+
+  async getAllBookings(params: IFilterParams, options: IOptions) {
+    const { limit, page, skip, sortBy, sortOrder } = paginationHelper(options);
+    const whenCondition = buildWhereConditions(params, [
+      'fullName',
+      'mobileNumber',
+      'email',
+      'paymentStatus',
+      'transactionId',
+    ]);
+    const bookings = await this.bookingModel
+      .find(whenCondition)
+      .sort({ [sortBy]: sortOrder })
+      .skip(skip)
+      .limit(limit)
+      .populate('slot', 'basePrice date slotTime');
+    const total = await this.bookingModel.countDocuments(whenCondition);
+    const data = bookings.map((booking) =>
+      this.withPaymentSummary(
+        booking,
+        booking.slot as unknown as { basePrice?: number } | null,
+      ),
+    );
+    return {
+      data: data,
+      meta: { total, page, limit },
+    };
+  }
+
+  async getBookingById(bookingId: string) {
+    const booking = await this.bookingModel
+      .findById(bookingId)
+      .populate('slot', 'basePrice date slotTime');
+    if (!booking) {
+      throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
+    }
+    return this.withPaymentSummary(
+      booking,
+      booking.slot as unknown as { basePrice?: number } | null,
+    );
+  }
+
+  async updateBooking(bookingId: string, updateBookingDto: UpdateBookingDto) {
+    const booking = await this.bookingModel
+      .findByIdAndUpdate(bookingId, updateBookingDto, { new: true })
+      .populate('slot', 'basePrice date slotTime');
+    if (!booking) {
+      throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
+    }
+    return this.withPaymentSummary(
+      booking,
+      booking.slot as unknown as { basePrice?: number } | null,
+    );
+  }
+
+  async deleteBooking(bookingId: string) {
+    const booking = await this.bookingModel.findByIdAndDelete(bookingId);
+    if (!booking) {
+      throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
+    }
     return booking;
+  }
+
+  async confirmPayment(bookingId: string) {
+    const booking = await this.bookingModel.findById(bookingId);
+    if (!booking) {
+      throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
+    }
+    if (booking.paymentStatus === 'completed') {
+      throw new HttpException(
+        'Payment already confirmed',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const slot = await this.slotModel
+      .findById(booking.slot)
+      .populate('user', 'fullName address city country');
+    if (!slot) {
+      throw new HttpException('Slot not found', HttpStatus.NOT_FOUND);
+    }
+
+    booking.paymentStatus = 'completed';
+    await booking.save();
+
+    await this.slotModel.findByIdAndUpdate(booking.slot, {
+      isBooked: true,
+      available: false,
+    });
+
+    await sendMailer(
+      booking.email,
+      'Payment Confirmed - Booking Successful',
+      this.buildPaymentEmail({
+        title: 'Payment Confirmed',
+        accentColor: '#16a34a',
+        message:
+          'Great news! Your payment has been confirmed and your slot is booked.',
+        booking,
+        slot,
+      }),
+    );
+
+    return this.withPaymentSummary(booking, slot);
+  }
+
+  async cancelPayment(bookingId: string) {
+    const booking = await this.bookingModel.findById(bookingId);
+    if (!booking) {
+      throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
+    }
+
+    const slot = await this.slotModel
+      .findById(booking.slot)
+      .populate('user', 'fullName address city country');
+
+    booking.paymentStatus = 'failed';
+    await booking.save();
+
+    if (slot) {
+      await this.slotModel.findByIdAndUpdate(booking.slot, {
+        isBooked: false,
+        available: true,
+      });
+    }
+
+    await sendMailer(
+      booking.email,
+      'Payment Cancelled - Booking Not Confirmed',
+      this.buildPaymentEmail({
+        title: 'Payment Cancelled',
+        accentColor: '#dc2626',
+        message:
+          'Your payment could not be completed, so this booking has been cancelled and the slot has been released.',
+        booking,
+        slot,
+      }),
+    );
+
+    return this.withPaymentSummary(booking, slot);
+  }
+
+  private toPaymentSummary(
+    paidAmount: number | undefined,
+    totalAmount: number | undefined,
+  ) {
+    const total = totalAmount ?? 0;
+    const paid = paidAmount ?? 0;
+    const due = Math.max(total - paid, 0);
+    return {
+      totalAmount: total,
+      paidAmount: paid,
+      dueAmount: due,
+      isFullyPaid: due <= 0,
+    };
+  }
+
+  private withPaymentSummary(
+    booking: BookingDocument,
+    slot: { basePrice?: number } | null,
+  ) {
+    return {
+      ...booking.toObject(),
+      ...this.toPaymentSummary(booking.paymentAmount, slot?.basePrice),
+    };
+  }
+
+  private buildPaymentEmail(params: {
+    title: string;
+    accentColor: string;
+    message: string;
+    booking: BookingDocument;
+    slot: SlotDocument | null;
+  }) {
+    const { title, accentColor, message, booking, slot } = params;
+
+    const slotDate = slot?.date
+      ? new Date(slot.date).toLocaleDateString('en-US', {
+          weekday: 'long',
+          year: 'numeric',
+          month: 'long',
+          day: 'numeric',
+        })
+      : 'N/A';
+
+    const owner = slot?.user as unknown as
+      { address?: string; city?: string; country?: string } | undefined;
+    const location =
+      [owner?.address, owner?.city, owner?.country]
+        .filter(Boolean)
+        .join(', ') || 'Not specified';
+
+    const { totalAmount, paidAmount, dueAmount } = this.toPaymentSummary(
+      booking.paymentAmount,
+      slot?.basePrice,
+    );
+
+    return `
+    <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
+      <div style="background:${accentColor}; padding: 20px; text-align:center;">
+        <h2 style="color:#ffffff; margin:0;">${title}</h2>
+      </div>
+      <div style="padding: 24px; color:#111827;">
+        <p>Hi ${booking.fullName},</p>
+        <p>${message}</p>
+        <table style="width:100%; border-collapse: collapse; margin-top: 16px;">
+          <tr>
+            <td style="padding:8px 0; color:#6b7280;">Booking ID</td>
+            <td style="padding:8px 0; text-align:right; font-weight:bold;">${booking._id.toString()}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0; color:#6b7280;">Total Amount</td>
+            <td style="padding:8px 0; text-align:right; font-weight:bold;">৳${totalAmount}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0; color:#6b7280;">Paid Amount</td>
+            <td style="padding:8px 0; text-align:right; font-weight:bold;">৳${paidAmount}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0; color:#6b7280;">Due Amount</td>
+            <td style="padding:8px 0; text-align:right; font-weight:bold; color:${dueAmount > 0 ? '#dc2626' : '#16a34a'};">৳${dueAmount}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0; color:#6b7280;">Slot Date</td>
+            <td style="padding:8px 0; text-align:right; font-weight:bold;">${slotDate}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0; color:#6b7280;">Slot Time</td>
+            <td style="padding:8px 0; text-align:right; font-weight:bold;">${slot?.slotTime ?? 'N/A'}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0; color:#6b7280;">Location</td>
+            <td style="padding:8px 0; text-align:right; font-weight:bold;">${location}</td>
+          </tr>
+        </table>
+      </div>
+    </div>
+  `;
   }
 }
