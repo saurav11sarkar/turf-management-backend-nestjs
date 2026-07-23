@@ -8,6 +8,7 @@ import { AuthModule } from './app/module/auth/auth.module';
 import { SlotModule } from './app/module/slot/slot.module';
 import { ReviewModule } from './app/module/review/review.module';
 import { BookingModule } from './app/module/booking/booking.module';
+import { CouponModule } from './app/module/coupon/coupon.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { BookingModule } from './app/module/booking/booking.module';
     SlotModule,
     ReviewModule,
     BookingModule,
+    CouponModule,
   ],
   controllers: [AppController],
   providers: [AppService],
