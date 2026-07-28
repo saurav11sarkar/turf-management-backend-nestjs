@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiOperation,
   ApiQuery,
   ApiTags,
@@ -21,6 +22,7 @@ import type { Request } from 'express';
 import pick from 'src/app/helpers/pick';
 import AuthGuard from '../../middlewares/auth.guard';
 import { CouponService } from './coupon.service';
+import { ApplyCouponDto } from './dto/apply-coupon.dto';
 import { CreateCouponDto } from './dto/create-coupon.dto';
 
 @ApiTags('Coupon')
@@ -38,6 +40,22 @@ export class CouponController {
 
     return {
       message: 'Coupon created successfully',
+      data: result,
+    };
+  }
+
+  @Post('apply')
+  @ApiOperation({ summary: 'Apply coupon to a booking' })
+  @ApiBody({ type: ApplyCouponDto })
+  @HttpCode(HttpStatus.OK)
+  async applyCoupon(@Body() applyCouponDto: ApplyCouponDto) {
+    const result = await this.couponService.applyCoupon(
+      applyCouponDto.bookingId,
+      applyCouponDto.couponCode,
+    );
+
+    return {
+      message: 'Coupon applied successfully',
       data: result,
     };
   }

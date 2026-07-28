@@ -5,6 +5,7 @@ import buildWhereConditions from '../../helpers/buildWhereConditions';
 import paginationHelper, { IOptions } from '../../helpers/pagenation';
 import { IFilterParams } from '../../helpers/pick';
 import sendMailer from '../../helpers/sendMailer';
+import { Coupon, CouponDocument } from '../coupon/entities/coupon.entity';
 import { Slot, SlotDocument } from '../slot/entities/slot.entity';
 import {
   ConfirmBookingDto,
@@ -21,6 +22,7 @@ export class BookingService {
   constructor(
     @InjectModel(Booking.name) private bookingModel: Model<BookingDocument>,
     @InjectModel(Slot.name) private slotModel: Model<SlotDocument>,
+    @InjectModel(Coupon.name) private couponModel: Model<CouponDocument>,
   ) {}
 
   private generateOtp() {
@@ -165,10 +167,12 @@ export class BookingService {
       .limit(limit)
       .populate('slot', 'basePrice date slotTime');
     const total = await this.bookingModel.countDocuments(whenCondition);
-    const data = bookings.map((booking) =>
-      this.withPaymentSummary(
-        booking,
-        booking.slot as unknown as { basePrice?: number } | null,
+    const data = await Promise.all(
+      bookings.map((booking) =>
+        this.withPaymentSummary(
+          booking,
+          booking.slot as unknown as { basePrice?: number } | null,
+        ),
       ),
     );
     return {
@@ -238,6 +242,12 @@ export class BookingService {
       available: false,
     });
 
+    const paymentSummary = await this.toPaymentSummary(
+      booking.paymentAmount,
+      slot?.basePrice,
+      booking.couponCode,
+    );
+
     await sendMailer(
       booking.email,
       'Payment Confirmed - Booking Successful',
@@ -248,6 +258,7 @@ export class BookingService {
           'Great news! Your payment has been confirmed and your slot is booked.',
         booking,
         slot,
+        paymentSummary,
       }),
     );
 
@@ -274,6 +285,12 @@ export class BookingService {
       });
     }
 
+    const paymentSummary = await this.toPaymentSummary(
+      booking.paymentAmount,
+      slot?.basePrice,
+      booking.couponCode,
+    );
+
     await sendMailer(
       booking.email,
       'Payment Cancelled - Booking Not Confirmed',
@@ -284,34 +301,83 @@ export class BookingService {
           'Your payment could not be completed, so this booking has been cancelled and the slot has been released.',
         booking,
         slot,
+        paymentSummary,
       }),
     );
 
     return this.withPaymentSummary(booking, slot);
   }
 
-  private toPaymentSummary(
+  private calculateDiscountAmount(
+    amount: number,
+    coupon: Pick<Coupon, 'type' | 'value'> | null,
+  ) {
+    if (!coupon) {
+      return 0;
+    }
+
+    if (coupon.type === 'fixed') {
+      return Math.min(Math.max(coupon.value ?? 0, 0), amount);
+    }
+
+    if (coupon.type === 'percentage') {
+      return Math.min(
+        Math.max((amount * (coupon.value ?? 0)) / 100, 0),
+        amount,
+      );
+    }
+
+    return 0;
+  }
+
+  private async toPaymentSummary(
     paidAmount: number | undefined,
     totalAmount: number | undefined,
+    couponCode?: string,
   ) {
-    const total = totalAmount ?? 0;
+    const baseAmount = totalAmount ?? 0;
+    let appliedCoupon: CouponDocument | null = null;
+
+    if (couponCode) {
+      appliedCoupon = await this.couponModel.findOne({ couponCode });
+    }
+
+    const discountAmount = this.calculateDiscountAmount(
+      baseAmount,
+      appliedCoupon,
+    );
+    const total = Math.max(baseAmount - discountAmount, 0);
     const paid = paidAmount ?? 0;
     const due = Math.max(total - paid, 0);
+
     return {
+      baseAmount,
+      discountAmount,
       totalAmount: total,
       paidAmount: paid,
       dueAmount: due,
       isFullyPaid: due <= 0,
+      coupon: appliedCoupon
+        ? {
+            couponCode: appliedCoupon.couponCode,
+            type: appliedCoupon.type,
+            value: appliedCoupon.value,
+          }
+        : null,
     };
   }
 
-  private withPaymentSummary(
+  private async withPaymentSummary(
     booking: BookingDocument,
     slot: { basePrice?: number } | null,
   ) {
     return {
       ...booking.toObject(),
-      ...this.toPaymentSummary(booking.paymentAmount, slot?.basePrice),
+      ...(await this.toPaymentSummary(
+        booking.paymentAmount,
+        slot?.basePrice,
+        booking.couponCode,
+      )),
     };
   }
 
@@ -321,8 +387,10 @@ export class BookingService {
     message: string;
     booking: BookingDocument;
     slot: SlotDocument | null;
+    paymentSummary: Awaited<ReturnType<BookingService['toPaymentSummary']>>;
   }) {
-    const { title, accentColor, message, booking, slot } = params;
+    const { title, accentColor, message, booking, slot, paymentSummary } =
+      params;
 
     const slotDate = slot?.date
       ? new Date(slot.date).toLocaleDateString('en-US', {
@@ -340,10 +408,8 @@ export class BookingService {
         .filter(Boolean)
         .join(', ') || 'Not specified';
 
-    const { totalAmount, paidAmount, dueAmount } = this.toPaymentSummary(
-      booking.paymentAmount,
-      slot?.basePrice,
-    );
+    const { totalAmount, paidAmount, dueAmount, discountAmount } =
+      paymentSummary;
 
     return `
     <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
@@ -361,6 +427,10 @@ export class BookingService {
           <tr>
             <td style="padding:8px 0; color:#6b7280;">Total Amount</td>
             <td style="padding:8px 0; text-align:right; font-weight:bold;">৳${totalAmount}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0; color:#6b7280;">Discount</td>
+            <td style="padding:8px 0; text-align:right; font-weight:bold;">৳${discountAmount}</td>
           </tr>
           <tr>
             <td style="padding:8px 0; color:#6b7280;">Paid Amount</td>

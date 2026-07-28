@@ -32,6 +32,9 @@ export class Booking {
   @Prop()
   transactionId!: string;
 
+  @Prop()
+  couponCode?: string;
+
   @Prop({ enum: ['pending', 'completed', 'failed'], default: 'pending' })
   paymentStatus!: string;
 }
