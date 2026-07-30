@@ -4,9 +4,10 @@ import { Model } from 'mongoose';
 import buildWhereConditions from '../../helpers/buildWhereConditions';
 import paginationHelper, { IOptions } from '../../helpers/pagenation';
 import { IFilterParams } from '../../helpers/pick';
+import { Booking, BookingDocument } from '../booking/entities/booking.entity';
 import { CreateCouponDto } from './dto/create-coupon.dto';
-import { Coupon, CouponDocument } from './entities/coupon.entity';
 import { UpdateCouponDto } from './dto/update-coupon.dto';
+import { Coupon, CouponDocument } from './entities/coupon.entity';
 
 @Injectable()
 export class CouponService {
