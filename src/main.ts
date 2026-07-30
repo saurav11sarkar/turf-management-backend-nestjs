@@ -61,7 +61,7 @@ async function bootstrap() {
   });
 
   await app.listen(config.port, () => {
-    console.log(`Server is running on http://localhost:${config.port} saurav`);
+    console.log(`Server is running on http://localhost:${config.port}`);
     console.log(`Swagger: http://localhost:${config.port}/api/docs`);
   });
 }

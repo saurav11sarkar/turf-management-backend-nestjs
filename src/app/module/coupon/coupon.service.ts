@@ -13,6 +13,8 @@ export class CouponService {
   constructor(
     @InjectModel(Coupon.name)
     private readonly couponModel: Model<CouponDocument>,
+    @InjectModel(Booking.name)
+    private readonly bookingModel: Model<BookingDocument>,
   ) {}
 
   async createCoupon(createCouponDto: CreateCouponDto) {
