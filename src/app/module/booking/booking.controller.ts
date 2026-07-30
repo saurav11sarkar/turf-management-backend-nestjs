@@ -42,16 +42,14 @@ const formatPaymentNote = (booking: {
 export class BookingController {
   constructor(private readonly bookingService: BookingService) {}
 
-  @Post(':slotId/send-otp')
+  @Post('send-otp')
   @ApiOperation({
-    summary: 'Submit customer details for a slot and send OTP to email',
+    summary:
+      'Submit a date + slotTime and customer details, and send OTP to email',
   })
   @HttpCode(HttpStatus.OK)
-  async sendOtp(
-    @Param('slotId') slotId: string,
-    @Body() createBookingDto: CreateBookingDto,
-  ) {
-    const result = await this.bookingService.sendOtp(slotId, createBookingDto);
+  async sendOtp(@Body() createBookingDto: CreateBookingDto) {
+    const result = await this.bookingService.sendOtp(createBookingDto);
     return {
       message: 'OTP sent to your email',
       data: result,

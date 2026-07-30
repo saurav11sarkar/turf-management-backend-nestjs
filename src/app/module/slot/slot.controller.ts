@@ -8,15 +8,12 @@ import {
   Param,
   Patch,
   Post,
-  Put,
+  Query,
   Req,
   UseGuards,
-  UseInterceptors,
 } from '@nestjs/common';
-import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
-  ApiConsumes,
   ApiOperation,
   ApiQuery,
   ApiTags,
@@ -33,59 +30,75 @@ import { SlotService } from './slot.service';
 export class SlotController {
   constructor(private readonly slotService: SlotService) {}
 
+  // ---------- Public: website booking page ----------
+
+  @Get('availability')
+  @ApiOperation({
+    summary:
+      'Get every slot for a given date, generated from the weekly rules + existing bookings. Works for any date, even ones nobody set up yet.',
+  })
+  @ApiQuery({ name: 'date', required: true, example: '2027-03-15' })
+  @ApiQuery({ name: 'onlyAvailable', required: false, example: 'true' })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    description: 'Filter by slotTime text',
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['available', 'booked', 'past'],
+  })
+  @HttpCode(HttpStatus.OK)
+  async getAvailability(
+    @Query('date') date: string,
+    @Query('onlyAvailable') onlyAvailable?: string,
+    @Query('search') search?: string,
+    @Query('status') status?: 'available' | 'booked' | 'past',
+  ) {
+    const result = await this.slotService.getAvailability(date, {
+      onlyAvailable: onlyAvailable === 'true',
+      search,
+      status,
+    });
+    return { message: 'Availability fetched successfully', data: result };
+  }
+
+  // ---------- Admin: manage the weekly rules ----------
+
   @Post()
   @ApiOperation({
     summary:
-      'Create slot for the whole month (generates a slot for every matching weekday in the target month; omit slotTime to create every time slot of the day)',
+      'Create the weekly rule for a day (upsert; applies to every future date on that weekday, forever)',
   })
-  @ApiConsumes('multipart/form-data')
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin'))
-  @UseInterceptors(AnyFilesInterceptor())
   @HttpCode(HttpStatus.CREATED)
-  async createSlot(@Req() req: Request, @Body() createSlotDto: CreateSlotDto) {
-    const result = await this.slotService.createSlot(
-      req.user!.id,
-      createSlotDto,
-    );
-
+  async createSlot(@Req() req: Request, @Body() dto: CreateSlotDto) {
+    const result = await this.slotService.createSlot(req.user!.id, dto);
     return {
-      message: `${result.created} slot(s) created successfully for the month`,
-      data: result,
+      message: `${result.count} slot(s) saved for ${result.day}`,
+      data: result.data,
     };
   }
 
   @Get()
-  @ApiOperation({ summary: 'Get all slots' })
-  @ApiQuery({ name: 'searchTerm', required: false })
+  @ApiOperation({
+    summary: 'List all slot rules — filter by day/slotTime, paginated',
+  })
   @ApiQuery({ name: 'day', required: false })
   @ApiQuery({ name: 'slotTime', required: false })
-  @ApiQuery({ name: 'durationMinutes', required: false })
-  @ApiQuery({ name: 'basePrice', required: false })
-  @ApiQuery({ name: 'available', required: false })
-  @ApiQuery({ name: 'isBooked', required: false })
-  @ApiQuery({ name: 'note', required: false })
-  @ApiQuery({ name: 'date', required: false })
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'sortBy', required: false })
   @ApiQuery({ name: 'sortOrder', required: false, enum: ['asc', 'desc'] })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
   @HttpCode(HttpStatus.OK)
-  async getAllSlots(@Req() req: Request) {
-    const filters = pick(req.query, [
-      'searchTerm',
-      'day',
-      'slotTime',
-      'durationMinutes',
-      'basePrice',
-      'available',
-      'isBooked',
-      'note',
-      'date',
-    ]);
-    const params = pick(req.query, ['limit', 'page', 'sortBy', 'sortOrder']);
-    const result = await this.slotService.getAllSlots(filters, params);
-
+  async listSlots(@Req() req: Request) {
+    const filters = pick(req.query, ['day', 'slotTime']);
+    const options = pick(req.query, ['limit', 'page', 'sortBy', 'sortOrder']);
+    const result = await this.slotService.listSlots(filters, options);
     return {
       message: 'Slots fetched successfully',
       meta: result.meta,
@@ -93,77 +106,23 @@ export class SlotController {
     };
   }
 
-  @Get(':id')
-  @ApiOperation({ summary: 'Get single slot' })
-  @HttpCode(HttpStatus.OK)
-  async getSingleSlot(@Param('id') id: string) {
-    const result = await this.slotService.getSingleSlot(id);
-
-    return {
-      message: 'Slot fetched successfully',
-      data: result,
-    };
-  }
-
-  @Put(':id')
-  @ApiOperation({
-    summary:
-      'Update slot (propagates changes to every unbooked slot with the same day + slotTime pattern in that month)',
-  })
-  @ApiConsumes('multipart/form-data')
+  @Patch(':id')
+  @ApiOperation({ summary: 'Update a slot rule by id (e.g. change its price)' })
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin'))
-  @UseInterceptors(AnyFilesInterceptor())
   @HttpCode(HttpStatus.OK)
-  async updateSlot(
-    @Req() req: Request,
-    @Param('id') id: string,
-    @Body() updateSlotDto: UpdateSlotDto,
-  ) {
-    const result = await this.slotService.updateSlot(
-      req.user!.id,
-      id,
-      updateSlotDto,
-    );
-    return {
-      message: `${result.modified} slot(s) updated successfully for the month`,
-      data: result,
-    };
-  }
-
-  @Patch(':id/single-slot')
-  @ApiOperation({ summary: 'Update single slot' })
-  @ApiConsumes('multipart/form-data')
-  @ApiBearerAuth('access-token')
-  @UseGuards(AuthGuard('admin'))
-  @UseInterceptors(AnyFilesInterceptor())
-  @HttpCode(HttpStatus.OK)
-  async updateSingleSlot(
-    @Req() req: Request,
-    @Param('id') id: string,
-    @Body() updateSlotDto: UpdateSlotDto,
-  ) {
-    const result = await this.slotService.updateSingleSlot(
-      req.user!.id,
-      id,
-      updateSlotDto,
-    );
-    return {
-      message: 'Slot updated successfully',
-      data: result,
-    };
+  async updateSlot(@Param('id') id: string, @Body() dto: UpdateSlotDto) {
+    const result = await this.slotService.updateSlot(id, dto);
+    return { message: 'Slot updated successfully', data: result };
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Delete slot' })
+  @ApiOperation({ summary: 'Delete a slot rule by id' })
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin'))
   @HttpCode(HttpStatus.OK)
   async deleteSlot(@Param('id') id: string) {
     const result = await this.slotService.deleteSlot(id);
-    return {
-      message: 'Slot deleted successfully',
-      data: result,
-    };
+    return { message: 'Slot deleted successfully', data: result };
   }
 }

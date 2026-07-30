@@ -1,207 +1,175 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import buildWhereConditions from '../../helpers/buildWhereConditions';
 import paginationHelper, { IOptions } from '../../helpers/pagenation';
 import { IFilterParams } from '../../helpers/pick';
-import { User, UserDocument } from '../user/entities/user.entity';
-import { CreateSlotDto, Day, SLOT_TIMES } from './dto/create-slot.dto';
+import { Booking, BookingDocument } from '../booking/entities/booking.entity';
+import { SLOT_TIMES } from './constants';
+import { CreateSlotDto } from './dto/create-slot.dto';
 import { UpdateSlotDto } from './dto/update-slot.dto';
 import { Slot, SlotDocument } from './entities/slot.entity';
+import {
+  isDateKeyPast,
+  isSlotTimeInPast,
+  parseDateKey,
+} from './helpers/date.helper';
 
-const DAY_TO_WEEKDAY_INDEX: Record<Day, number> = {
-  [Day.SUNDAY]: 0,
-  [Day.MONDAY]: 1,
-  [Day.TUESDAY]: 2,
-  [Day.WEDNESDAY]: 3,
-  [Day.THURSDAY]: 4,
-  [Day.FRIDAY]: 5,
-  [Day.SATURDAY]: 6,
-};
+const SLOT_ORDER = new Map<string, number>(
+  SLOT_TIMES.map((time, index) => [time, index]),
+);
 
 const stripUndefined = <T extends object>(obj: T): Partial<T> =>
   Object.fromEntries(
     Object.entries(obj).filter(([, value]) => value !== undefined),
   ) as Partial<T>;
 
-const getWeekdayDatesInMonth = (
-  year: number,
-  month: number,
-  day: Day,
-): Date[] => {
-  const targetWeekday = DAY_TO_WEEKDAY_INDEX[day];
-  const dates: Date[] = [];
-  const cursor = new Date(Date.UTC(year, month - 1, 1));
-  while (cursor.getUTCMonth() === month - 1) {
-    if (cursor.getUTCDay() === targetWeekday) dates.push(new Date(cursor));
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return dates;
-};
-
 @Injectable()
 export class SlotService {
   constructor(
     @InjectModel(Slot.name) private slotModel: Model<SlotDocument>,
-    @InjectModel(User.name) private userModel: Model<UserDocument>,
+    @InjectModel(Booking.name) private bookingModel: Model<BookingDocument>,
   ) {}
 
-  async createSlot(userId: string, createSlotDto: CreateSlotDto) {
-    const user = await this.userModel.findById(userId);
-    if (!user) throw new HttpException('User not found', 404);
+  // ---------- Admin: manage the weekly rules ----------
 
-    const now = new Date();
-    const year = createSlotDto.year ?? now.getUTCFullYear();
-    const month = createSlotDto.month ?? now.getUTCMonth() + 1;
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { month: _m, year: _y, slotTime, ...slotFields } = createSlotDto;
+  async createSlot(userId: string, dto: CreateSlotDto) {
+    const times = dto.slotTimes?.length ? dto.slotTimes : [...SLOT_TIMES];
 
-    const times = slotTime ? [slotTime] : [...SLOT_TIMES];
-    const dates = getWeekdayDatesInMonth(year, month, createSlotDto.day);
-
-    const existing = await this.slotModel
-      .find({
-        user: user._id,
-        slotTime: { $in: times },
-        date: { $in: dates },
-      })
-      .select('date slotTime')
-      .lean();
-    const existingKeys = new Set(
-      existing.map((slot) => `${slot.date.getTime()}_${slot.slotTime}`),
-    );
-
-    const combosToCreate = dates.flatMap((date) =>
-      times
-        .filter((time) => !existingKeys.has(`${date.getTime()}_${time}`))
-        .map((time) => ({ date, slotTime: time })),
-    );
-
-    if (combosToCreate.length === 0)
-      throw new HttpException(
-        'Slots already exist for this pattern in the selected month',
-        409,
-      );
-
-    const newSlots = await this.slotModel.insertMany(
-      combosToCreate.map(({ date, slotTime: time }) => ({
-        ...slotFields,
-        date,
-        slotTime: time,
-        user: user._id,
+    await this.slotModel.bulkWrite(
+      times.map((slotTime) => ({
+        updateOne: {
+          filter: { day: dto.day, slotTime },
+          update: {
+            $set: {
+              user: new Types.ObjectId(userId),
+              durationMinutes: dto.durationMinutes ?? 90,
+              basePrice: dto.basePrice ?? 0,
+            },
+          },
+          upsert: true,
+        },
       })),
     );
 
-    return {
-      created: newSlots.length,
-      skipped: dates.length * times.length - newSlots.length,
-      data: newSlots,
-    };
+    const data = await this.slotModel
+      .find({ day: dto.day, slotTime: { $in: times } })
+      .sort({ slotTime: 1 });
+
+    return { day: dto.day, count: data.length, data };
   }
 
-  async getAllSlots(params: IFilterParams, options: IOptions) {
+  async listSlots(params: IFilterParams, options: IOptions) {
     const { limit, page, skip, sortBy, sortOrder } = paginationHelper(options);
     const whereConditions = buildWhereConditions(params, ['day', 'slotTime']);
-
-    const [total, slots] = await Promise.all([
+    const [total, data] = await Promise.all([
       this.slotModel.countDocuments(whereConditions),
       this.slotModel
         .find(whereConditions)
         .skip(skip)
         .limit(limit)
         .sort({ [sortBy]: sortOrder }),
-      // .populate('user', 'fullName email phoneNumber profilePicture address'),
     ]);
-
-    return {
-      meta: {
-        page,
-        limit,
-        total,
-      },
-      data: slots,
-    };
+    return { meta: { page, limit, total }, data };
   }
 
-  async getSingleSlot(id: string) {
-    const result = await this.slotModel.findById(id).exec();
-    if (!result) throw new HttpException('Slot is not found', 404);
-    return result;
-  }
-
-  async updateSlot(userId: string, id: string, updateSlotDto: UpdateSlotDto) {
-    const user = await this.userModel.findById(userId);
-    if (!user) throw new HttpException('User not found', 404);
-    const isExist = await this.slotModel.findById(id);
-    if (!isExist) throw new HttpException('not found', 404);
-    if (isExist.user.toString() !== user._id.toString())
-      throw new HttpException('You are not authorized', 403);
-
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { month: _m, year: _y, ...rest } = updateSlotDto;
-    const updateFields = stripUndefined(rest);
-
-    const monthStart = new Date(
-      Date.UTC(isExist.date.getUTCFullYear(), isExist.date.getUTCMonth(), 1),
-    );
-    const monthEnd = new Date(
-      Date.UTC(
-        isExist.date.getUTCFullYear(),
-        isExist.date.getUTCMonth() + 1,
-        1,
-      ),
-    );
-
-    const result = await this.slotModel.updateMany(
-      {
-        user: user._id,
-        day: isExist.day,
-        slotTime: isExist.slotTime,
-        date: { $gte: monthStart, $lt: monthEnd },
-        isBooked: false,
-      },
-      { $set: updateFields },
-    );
-
-    const updatedSlots = await this.slotModel
-      .find({
-        user: user._id,
-        day: updateFields.day ?? isExist.day,
-        slotTime: updateFields.slotTime ?? isExist.slotTime,
-        date: { $gte: monthStart, $lt: monthEnd },
-      })
-      .sort({ date: 1 });
-
-    return {
-      matched: result.matchedCount,
-      modified: result.modifiedCount,
-      data: updatedSlots,
-    };
-  }
-
-  async updateSingleSlot(
-    userId: string,
-    id: string,
-    updateSlotDto: UpdateSlotDto,
-  ) {
-    const user = await this.userModel.findById(userId);
-    if (!user) throw new HttpException('User not found', 404);
-    const isExist = await this.slotModel.findById(id);
-    if (!isExist) throw new HttpException('not found', 404);
-    if (isExist.user.toString() !== user._id.toString())
-      throw new HttpException('You are not authorized', 403);
-    const result = await this.slotModel.findByIdAndUpdate(
-      id,
-      stripUndefined(updateSlotDto),
-      { new: true },
-    );
-    if (!result) throw new HttpException('not found', 404);
-    return result;
+  async updateSlot(id: string, dto: UpdateSlotDto) {
+    try {
+      const result = await this.slotModel.findByIdAndUpdate(
+        id,
+        stripUndefined(dto),
+        { new: true, runValidators: true },
+      );
+      if (!result) throw new HttpException('Slot not found', 404);
+      return result;
+    } catch (err: unknown) {
+      if ((err as { code?: number }).code === 11000) {
+        throw new HttpException(
+          'A slot already exists for that day/slotTime',
+          409,
+        );
+      }
+      throw err;
+    }
   }
 
   async deleteSlot(id: string) {
     const result = await this.slotModel.findByIdAndDelete(id);
-    if (!result) throw new HttpException('not found', 404);
+    if (!result) throw new HttpException('Slot not found', 404);
     return result;
+  }
+
+  // ---------- Used internally by the booking flow ----------
+
+  async resolveSlotForBooking(dateKey: string, slotTime: string) {
+    const { day } = parseDateKey(dateKey);
+    return this.slotModel.findOne({ day, slotTime }).lean();
+  }
+
+  // ---------- Public: what the website shows for a chosen date ----------
+
+  async getAvailability(
+    dateKey: string,
+    options: {
+      onlyAvailable?: boolean;
+      search?: string;
+      status?: 'available' | 'booked' | 'past';
+    } = {},
+  ) {
+    const { onlyAvailable = false, search, status } = options;
+    const { day, date } = parseDateKey(dateKey);
+
+    const [rules, bookings] = await Promise.all([
+      this.slotModel.find({ day }).lean(),
+      this.bookingModel
+        .find({ date, isBooked: true })
+        .select('slotTime')
+        .lean(),
+    ]);
+
+    const bookedSet = new Set(bookings.map((b) => b.slotTime));
+    const past = isDateKeyPast(dateKey);
+
+    const result = rules
+      .map((rule) => {
+        const isBooked = bookedSet.has(rule.slotTime);
+        const isPast = past || isSlotTimeInPast(dateKey, rule.slotTime);
+        let reason: 'available' | 'booked' | 'past' = 'available';
+        if (isBooked) reason = 'booked';
+        else if (isPast) reason = 'past';
+
+        return {
+          id: `${dateKey}__${rule.slotTime}`,
+          slotTime: rule.slotTime,
+          durationMinutes: rule.durationMinutes,
+          basePrice: rule.basePrice,
+          available: reason === 'available',
+          isBooked,
+          reason,
+        };
+      })
+      .sort(
+        (a, b) =>
+          (SLOT_ORDER.get(a.slotTime) ?? 0) - (SLOT_ORDER.get(b.slotTime) ?? 0),
+      );
+
+    let filtered = result;
+    if (onlyAvailable) filtered = filtered.filter((s) => s.available);
+    if (status) filtered = filtered.filter((s) => s.reason === status);
+    if (search) {
+      const term = search.trim().toLowerCase();
+      filtered = filtered.filter((s) =>
+        s.slotTime.toLowerCase().includes(term),
+      );
+    }
+
+    return {
+      date: dateKey,
+      day,
+      totalSlots: result.length,
+      availableSlots: result.filter((s) => s.available).length,
+      bookedSlots: result.filter((s) => s.isBooked).length,
+      slots: filtered,
+    };
   }
 }

@@ -3,6 +3,16 @@ import { Type } from 'class-transformer';
 import { IsEmail, IsNotEmpty, IsNumber, IsString } from 'class-validator';
 
 export class CreateBookingDto {
+  @ApiProperty({ example: '2026-08-28', description: 'YYYY-MM-DD' })
+  @IsString()
+  @IsNotEmpty()
+  date!: string;
+
+  @ApiProperty({ example: '9:00 AM - 10:30 AM' })
+  @IsString()
+  @IsNotEmpty()
+  slotTime!: string;
+
   @ApiProperty({ example: 'Saurav Sarkar' })
   @IsString()
   @IsNotEmpty()

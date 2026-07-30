@@ -6,7 +6,13 @@ import paginationHelper, { IOptions } from '../../helpers/pagenation';
 import { IFilterParams } from '../../helpers/pick';
 import sendMailer from '../../helpers/sendMailer';
 import { Coupon, CouponDocument } from '../coupon/entities/coupon.entity';
-import { Slot, SlotDocument } from '../slot/entities/slot.entity';
+import {
+  isDateKeyBeyondAdvanceWindow,
+  isDateKeyPast,
+  isSlotTimeInPast,
+  parseDateKey,
+} from '../slot/helpers/date.helper';
+import { SlotService } from '../slot/slot.service';
 import {
   ConfirmBookingDto,
   CreateBookingDto,
@@ -16,36 +22,78 @@ import { UpdateBookingDto } from './dto/update-booking.dto';
 import { Booking, BookingDocument } from './entities/booking.entity';
 
 const OTP_EXPIRY_MINUTES = 10;
+const DUPLICATE_KEY_ERROR_CODE = 11000;
 
 @Injectable()
 export class BookingService {
   constructor(
     @InjectModel(Booking.name) private bookingModel: Model<BookingDocument>,
-    @InjectModel(Slot.name) private slotModel: Model<SlotDocument>,
     @InjectModel(Coupon.name) private couponModel: Model<CouponDocument>,
+    private readonly slotService: SlotService,
   ) {}
 
   private generateOtp() {
     return Math.floor(100000 + Math.random() * 900000).toString();
   }
 
-  async sendOtp(slotId: string, createBookingDto: CreateBookingDto) {
-    const slot = await this.slotModel.findById(slotId);
-    if (!slot) {
-      throw new HttpException('Slot not found', HttpStatus.NOT_FOUND);
+  private async assertBookable(dateKey: string, slotTime: string) {
+    if (isDateKeyPast(dateKey)) {
+      throw new HttpException(
+        'This date has already passed',
+        HttpStatus.BAD_REQUEST,
+      );
     }
-    if (!slot.available || slot.isBooked) {
+    if (isDateKeyBeyondAdvanceWindow(dateKey)) {
+      throw new HttpException(
+        'This date is too far in advance to book',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (isSlotTimeInPast(dateKey, slotTime)) {
+      throw new HttpException(
+        'This time slot has already passed',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const slot = await this.slotService.resolveSlotForBooking(
+      dateKey,
+      slotTime,
+    );
+    if (!slot) {
       throw new HttpException('Slot is not available', HttpStatus.BAD_REQUEST);
     }
+
+    const { date } = parseDateKey(dateKey);
+    const activeBooking = await this.bookingModel.findOne({
+      date,
+      slotTime,
+      isBooked: true,
+    });
+    if (activeBooking) {
+      throw new HttpException('Slot is not available', HttpStatus.BAD_REQUEST);
+    }
+
+    return slot;
+  }
+
+  async sendOtp(createBookingDto: CreateBookingDto) {
+    const { date: dateKey, slotTime, ...customer } = createBookingDto;
+    const slot = await this.assertBookable(dateKey, slotTime);
+    const { date } = parseDateKey(dateKey);
 
     const otp = this.generateOtp();
     const otpExpiry = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
 
     const booking = await this.bookingModel.findOneAndUpdate(
-      { slot: slotId, email: createBookingDto.email },
+      { date, slotTime, email: customer.email },
       {
-        slot: slotId,
-        ...createBookingDto,
+        date,
+        slotTime,
+        durationMinutes: slot.durationMinutes,
+        basePrice: slot.basePrice,
+        user: slot.user,
+        ...customer,
         otp,
         otpExpiry,
         isVerified: false,
@@ -62,7 +110,7 @@ export class BookingService {
     </div>
   `;
 
-    await sendMailer(createBookingDto.email, 'Booking OTP Verification', html);
+    await sendMailer(customer.email, 'Booking OTP Verification', html);
 
     return { bookingId: booking._id };
   }
@@ -130,25 +178,30 @@ export class BookingService {
         HttpStatus.BAD_REQUEST,
       );
     }
-
-    const slot = await this.slotModel.findById(booking.slot);
-    if (!slot) {
-      throw new HttpException('Slot not found', HttpStatus.NOT_FOUND);
-    }
-    if (!slot.available || slot.isBooked) {
-      throw new HttpException('Slot is already booked', HttpStatus.BAD_REQUEST);
+    if (booking.isBooked) {
+      throw new HttpException(
+        'Booking already confirmed',
+        HttpStatus.BAD_REQUEST,
+      );
     }
 
     booking.paymentAmount = confirmBookingDto.paymentAmount;
     booking.transactionId = confirmBookingDto.transactionId;
-    await booking.save();
+    booking.isBooked = true;
 
-    await this.slotModel.findByIdAndUpdate(booking.slot, {
-      isBooked: true,
-      available: false,
-    });
+    try {
+      await booking.save();
+    } catch (err: unknown) {
+      if ((err as { code?: number }).code === DUPLICATE_KEY_ERROR_CODE) {
+        throw new HttpException(
+          'This slot was just booked by someone else',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw err;
+    }
 
-    return this.withPaymentSummary(booking, slot);
+    return this.withPaymentSummary(booking);
   }
 
   async getAllBookings(params: IFilterParams, options: IOptions) {
@@ -160,51 +213,41 @@ export class BookingService {
       'paymentStatus',
       'transactionId',
     ]);
-    const bookings = await this.bookingModel
-      .find(whenCondition)
-      .sort({ [sortBy]: sortOrder })
-      .skip(skip)
-      .limit(limit)
-      .populate('slot', 'basePrice date slotTime');
-    const total = await this.bookingModel.countDocuments(whenCondition);
+    const [total, bookings] = await Promise.all([
+      this.bookingModel.countDocuments(whenCondition),
+      this.bookingModel
+        .find(whenCondition)
+        .sort({ [sortBy]: sortOrder })
+        .skip(skip)
+        .limit(limit),
+    ]);
     const data = await Promise.all(
-      bookings.map((booking) =>
-        this.withPaymentSummary(
-          booking,
-          booking.slot as unknown as { basePrice?: number } | null,
-        ),
-      ),
+      bookings.map((booking) => this.withPaymentSummary(booking)),
     );
     return {
-      data: data,
+      data,
       meta: { total, page, limit },
     };
   }
 
   async getBookingById(bookingId: string) {
-    const booking = await this.bookingModel
-      .findById(bookingId)
-      .populate('slot', 'basePrice date slotTime');
+    const booking = await this.bookingModel.findById(bookingId);
     if (!booking) {
       throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
     }
-    return this.withPaymentSummary(
-      booking,
-      booking.slot as unknown as { basePrice?: number } | null,
-    );
+    return this.withPaymentSummary(booking);
   }
 
   async updateBooking(bookingId: string, updateBookingDto: UpdateBookingDto) {
-    const booking = await this.bookingModel
-      .findByIdAndUpdate(bookingId, updateBookingDto, { new: true })
-      .populate('slot', 'basePrice date slotTime');
+    const booking = await this.bookingModel.findByIdAndUpdate(
+      bookingId,
+      updateBookingDto,
+      { new: true },
+    );
     if (!booking) {
       throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
     }
-    return this.withPaymentSummary(
-      booking,
-      booking.slot as unknown as { basePrice?: number } | null,
-    );
+    return this.withPaymentSummary(booking);
   }
 
   async deleteBooking(bookingId: string) {
@@ -216,7 +259,9 @@ export class BookingService {
   }
 
   async confirmPayment(bookingId: string) {
-    const booking = await this.bookingModel.findById(bookingId);
+    const booking = await this.bookingModel
+      .findById(bookingId)
+      .populate('user', 'fullName address city country');
     if (!booking) {
       throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
     }
@@ -227,24 +272,24 @@ export class BookingService {
       );
     }
 
-    const slot = await this.slotModel
-      .findById(booking.slot)
-      .populate('user', 'fullName address city country');
-    if (!slot) {
-      throw new HttpException('Slot not found', HttpStatus.NOT_FOUND);
-    }
-
     booking.paymentStatus = 'completed';
-    await booking.save();
+    booking.isBooked = true;
 
-    await this.slotModel.findByIdAndUpdate(booking.slot, {
-      isBooked: true,
-      available: false,
-    });
+    try {
+      await booking.save();
+    } catch (err: unknown) {
+      if ((err as { code?: number }).code === DUPLICATE_KEY_ERROR_CODE) {
+        throw new HttpException(
+          'This slot was just booked by someone else',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw err;
+    }
 
     const paymentSummary = await this.toPaymentSummary(
       booking.paymentAmount,
-      slot?.basePrice,
+      booking.basePrice,
       booking.couponCode,
     );
 
@@ -257,37 +302,28 @@ export class BookingService {
         message:
           'Great news! Your payment has been confirmed and your slot is booked.',
         booking,
-        slot,
         paymentSummary,
       }),
     );
 
-    return this.withPaymentSummary(booking, slot);
+    return this.withPaymentSummary(booking);
   }
 
   async cancelPayment(bookingId: string) {
-    const booking = await this.bookingModel.findById(bookingId);
+    const booking = await this.bookingModel
+      .findById(bookingId)
+      .populate('user', 'fullName address city country');
     if (!booking) {
       throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
     }
 
-    const slot = await this.slotModel
-      .findById(booking.slot)
-      .populate('user', 'fullName address city country');
-
     booking.paymentStatus = 'failed';
+    booking.isBooked = false;
     await booking.save();
-
-    if (slot) {
-      await this.slotModel.findByIdAndUpdate(booking.slot, {
-        isBooked: false,
-        available: true,
-      });
-    }
 
     const paymentSummary = await this.toPaymentSummary(
       booking.paymentAmount,
-      slot?.basePrice,
+      booking.basePrice,
       booking.couponCode,
     );
 
@@ -300,12 +336,11 @@ export class BookingService {
         message:
           'Your payment could not be completed, so this booking has been cancelled and the slot has been released.',
         booking,
-        slot,
         paymentSummary,
       }),
     );
 
-    return this.withPaymentSummary(booking, slot);
+    return this.withPaymentSummary(booking);
   }
 
   private calculateDiscountAmount(
@@ -367,15 +402,12 @@ export class BookingService {
     };
   }
 
-  private async withPaymentSummary(
-    booking: BookingDocument,
-    slot: { basePrice?: number } | null,
-  ) {
+  private async withPaymentSummary(booking: BookingDocument) {
     return {
       ...booking.toObject(),
       ...(await this.toPaymentSummary(
         booking.paymentAmount,
-        slot?.basePrice,
+        booking.basePrice,
         booking.couponCode,
       )),
     };
@@ -386,22 +418,18 @@ export class BookingService {
     accentColor: string;
     message: string;
     booking: BookingDocument;
-    slot: SlotDocument | null;
     paymentSummary: Awaited<ReturnType<BookingService['toPaymentSummary']>>;
   }) {
-    const { title, accentColor, message, booking, slot, paymentSummary } =
-      params;
+    const { title, accentColor, message, booking, paymentSummary } = params;
 
-    const slotDate = slot?.date
-      ? new Date(slot.date).toLocaleDateString('en-US', {
-          weekday: 'long',
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric',
-        })
-      : 'N/A';
+    const slotDate = new Date(booking.date).toLocaleDateString('en-US', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    });
 
-    const owner = slot?.user as unknown as
+    const owner = booking.user as unknown as
       { address?: string; city?: string; country?: string } | undefined;
     const location =
       [owner?.address, owner?.city, owner?.country]
@@ -446,7 +474,7 @@ export class BookingService {
           </tr>
           <tr>
             <td style="padding:8px 0; color:#6b7280;">Slot Time</td>
-            <td style="padding:8px 0; text-align:right; font-weight:bold;">${slot?.slotTime ?? 'N/A'}</td>
+            <td style="padding:8px 0; text-align:right; font-weight:bold;">${booking.slotTime}</td>
           </tr>
           <tr>
             <td style="padding:8px 0; color:#6b7280;">Location</td>
