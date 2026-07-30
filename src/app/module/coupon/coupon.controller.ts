@@ -13,17 +13,17 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
-  ApiBody,
   ApiOperation,
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
-import pick from 'src/app/helpers/pick';
+import pick from '../../helpers/pick';
 import AuthGuard from '../../middlewares/auth.guard';
 import { CouponService } from './coupon.service';
 import { ApplyCouponDto } from './dto/apply-coupon.dto';
 import { CreateCouponDto } from './dto/create-coupon.dto';
+import { UpdateCouponDto } from './dto/update-coupon.dto';
 
 @ApiTags('Coupon')
 @Controller('coupon')
@@ -44,22 +44,6 @@ export class CouponController {
     };
   }
 
-  @Post('apply')
-  @ApiOperation({ summary: 'Apply coupon to a booking' })
-  @ApiBody({ type: ApplyCouponDto })
-  @HttpCode(HttpStatus.OK)
-  async applyCoupon(@Body() applyCouponDto: ApplyCouponDto) {
-    const result = await this.couponService.applyCoupon(
-      applyCouponDto.bookingId,
-      applyCouponDto.couponCode,
-    );
-
-    return {
-      message: 'Coupon applied successfully',
-      data: result,
-    };
-  }
-
   @Get()
   @ApiOperation({ summary: 'Get All Coupon' })
   @ApiQuery({ name: 'couponCode', required: false })
@@ -72,12 +56,13 @@ export class CouponController {
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin'))
   @HttpCode(HttpStatus.OK)
-  async getAllCoupon(@Req() req: Request) {
+  async getAllCoupons(@Req() req: Request) {
     const filters = pick(req.query, ['couponCode', 'type', 'status']);
     const options = pick(req.query, ['limit', 'page', 'sortBy', 'sortOrder']);
-    const result = await this.couponService.geyAllCoupon(filters, options);
+    const result = await this.couponService.getAllCoupons(filters, options);
+
     return {
-      message: 'Coupon list retrieved successfully',
+      message: 'Coupons retrieved successfully',
       meta: result.meta,
       data: result.data,
     };
@@ -103,7 +88,7 @@ export class CouponController {
   @HttpCode(HttpStatus.OK)
   async updateCoupon(
     @Param('id') id: string,
-    @Body() updateCouponDto: CreateCouponDto,
+    @Body() updateCouponDto: UpdateCouponDto,
   ) {
     const result = await this.couponService.updateCoupon(id, updateCouponDto);
     return {

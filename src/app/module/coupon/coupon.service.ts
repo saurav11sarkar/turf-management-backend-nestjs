@@ -1,12 +1,12 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import buildWhereConditions from 'src/app/helpers/buildWhereConditions';
+import buildWhereConditions from '../../helpers/buildWhereConditions';
 import paginationHelper, { IOptions } from '../../helpers/pagenation';
 import { IFilterParams } from '../../helpers/pick';
-import { Booking, BookingDocument } from '../booking/entities/booking.entity';
 import { CreateCouponDto } from './dto/create-coupon.dto';
 import { Coupon, CouponDocument } from './entities/coupon.entity';
+import { UpdateCouponDto } from './dto/update-coupon.dto';
 
 @Injectable()
 export class CouponService {
@@ -18,6 +18,9 @@ export class CouponService {
   ) {}
 
   async createCoupon(createCouponDto: CreateCouponDto) {
+    createCouponDto.couponCode = createCouponDto.couponCode
+      .trim()
+      .toUpperCase();
     const couponExists = await this.couponModel.findOne({
       couponCode: createCouponDto.couponCode,
     });
@@ -28,118 +31,54 @@ export class CouponService {
     return result;
   }
 
-  async geyAllCoupon(params: IFilterParams, options: IOptions) {
+  async getAllCoupons(filters: IFilterParams, options: IOptions) {
     const { limit, page, skip, sortBy, sortOrder } = paginationHelper(options);
-
-    const whenCondition = buildWhereConditions(params, [
-      'couponCode',
-      'type',
-      'status',
-    ]);
-
-    const [result, total] = await Promise.all([
+    const whereConditions = buildWhereConditions(filters);
+    const [total, data] = await Promise.all([
+      this.couponModel.countDocuments(whereConditions),
       this.couponModel
-        .find(whenCondition)
+        .find(whereConditions)
         .skip(skip)
         .limit(limit)
-        .sort({
-          [`${sortBy}`]: sortOrder,
-        }),
-      this.couponModel.countDocuments(whenCondition),
+        .sort({ [sortBy]: sortOrder }),
     ]);
+
     return {
-      data: result,
-      meta: {
-        total,
-        page,
-        limit,
-      },
+      meta: { page, limit, total },
+      data,
     };
   }
 
   async getSingleCoupon(id: string) {
     const coupon = await this.couponModel.findById(id);
-    if (!coupon) {
-      throw new HttpException('Coupon not found', 404);
-    }
+    if (!coupon) throw new HttpException('Coupon not found', 404);
     return coupon;
   }
 
-  async updateCoupon(id: string, updateCouponDto: CreateCouponDto) {
+  async updateCoupon(id: string, updateCouponDto: UpdateCouponDto) {
+    if (updateCouponDto.couponCode) {
+      updateCouponDto.couponCode = updateCouponDto.couponCode
+        .trim()
+        .toUpperCase();
+      const couponExists = await this.couponModel.findOne({
+        couponCode: updateCouponDto.couponCode,
+        _id: { $ne: id },
+      });
+      if (couponExists) throw new HttpException('Coupon already exists', 400);
+    }
+
     const coupon = await this.couponModel.findByIdAndUpdate(
       id,
       updateCouponDto,
-      {
-        new: true,
-      },
+      { new: true, runValidators: true },
     );
-    if (!coupon) {
-      throw new HttpException('Coupon not found', 404);
-    }
+    if (!coupon) throw new HttpException('Coupon not found', 404);
     return coupon;
   }
 
   async deleteCoupon(id: string) {
     const coupon = await this.couponModel.findByIdAndDelete(id);
-    if (!coupon) {
-      throw new HttpException('Coupon not found', 404);
-    }
+    if (!coupon) throw new HttpException('Coupon not found', 404);
     return coupon;
-  }
-
-  async applyCoupon(bookingId: string, couponCode: string) {
-    const booking = await this.bookingModel
-      .findById(bookingId)
-      .populate('slot', 'basePrice');
-    if (!booking) {
-      throw new HttpException('Booking not found', 404);
-    }
-    const coupon = await this.couponModel.findOne({
-      couponCode,
-    });
-    if (!coupon) {
-      throw new HttpException('Coupon not found', 404);
-    }
-
-    if (coupon.status === 'inactive') {
-      throw new HttpException('Coupon is inactive', 400);
-    }
-
-    if (coupon.expiryDate && new Date(coupon.expiryDate) < new Date()) {
-      throw new HttpException('Coupon has expired', 400);
-    }
-
-    if (
-      typeof coupon.usegeLimit === 'number' &&
-      (coupon.usegeCount ?? 0) >= coupon.usegeLimit
-    ) {
-      throw new HttpException('Coupon usage limit reached', 400);
-    }
-
-    const slot = booking.slot as unknown as { basePrice?: number } | null;
-    const totalAmount = slot?.basePrice ?? 0;
-
-    let discountAmount = 0;
-    if (coupon.type === 'fixed') {
-      discountAmount = coupon.value;
-    } else if (coupon.type === 'percentage') {
-      discountAmount = (totalAmount * coupon.value) / 100;
-    }
-
-    discountAmount = Math.min(Math.max(discountAmount, 0), totalAmount);
-    booking.couponCode = coupon.couponCode;
-    await booking.save();
-
-    return {
-      ...booking.toObject(),
-      totalAmount,
-      discountAmount,
-      payableAmount: Math.max(totalAmount - discountAmount, 0),
-      coupon: {
-        couponCode: coupon.couponCode,
-        type: coupon.type,
-        value: coupon.value,
-      },
-    };
   }
 }
