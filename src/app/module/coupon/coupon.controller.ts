@@ -112,8 +112,7 @@ export class CouponController {
 
   @Post('apply')
   @ApiOperation({
-    summary:
-      'Apply a coupon code to a booking (before payment is confirmed)',
+    summary: 'Apply a coupon code to a booking (before payment is confirmed)',
   })
   @HttpCode(HttpStatus.OK)
   async applyCoupon(@Body() applyCouponDto: ApplyCouponDto) {
