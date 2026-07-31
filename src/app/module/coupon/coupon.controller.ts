@@ -21,6 +21,7 @@ import type { Request } from 'express';
 import pick from '../../helpers/pick';
 import AuthGuard from '../../middlewares/auth.guard';
 import { CouponService } from './coupon.service';
+import { ApplyCouponDto } from './dto/apply-coupon.dto';
 import { CreateCouponDto } from './dto/create-coupon.dto';
 import { UpdateCouponDto } from './dto/update-coupon.dto';
 
@@ -105,6 +106,20 @@ export class CouponController {
     const result = await this.couponService.deleteCoupon(id);
     return {
       message: 'Coupon deleted successfully',
+      data: result,
+    };
+  }
+
+  @Post('apply')
+  @ApiOperation({
+    summary:
+      'Apply a coupon code to a booking (before payment is confirmed)',
+  })
+  @HttpCode(HttpStatus.OK)
+  async applyCoupon(@Body() applyCouponDto: ApplyCouponDto) {
+    const result = await this.couponService.applyCoupon(applyCouponDto);
+    return {
+      message: 'Coupon applied successfully',
       data: result,
     };
   }

@@ -2,7 +2,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
-  IsDateString,
   IsEmail,
   IsEnum,
   IsOptional,
@@ -66,8 +65,8 @@ export class CreateUserDto {
 
   @ApiPropertyOptional({ example: '' })
   @IsOptional()
-  @IsDateString()
-  dateOfBirth?: Date;
+  @IsString()
+  turfName?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

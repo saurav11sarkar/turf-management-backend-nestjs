@@ -5,6 +5,7 @@ import buildWhereConditions from '../../helpers/buildWhereConditions';
 import paginationHelper, { IOptions } from '../../helpers/pagenation';
 import { IFilterParams } from '../../helpers/pick';
 import { Booking, BookingDocument } from '../booking/entities/booking.entity';
+import { ApplyCouponDto } from './dto/apply-coupon.dto';
 import { CreateCouponDto } from './dto/create-coupon.dto';
 import { UpdateCouponDto } from './dto/update-coupon.dto';
 import { Coupon, CouponDocument } from './entities/coupon.entity';
@@ -81,5 +82,52 @@ export class CouponService {
     const coupon = await this.couponModel.findByIdAndDelete(id);
     if (!coupon) throw new HttpException('Coupon not found', 404);
     return coupon;
+  }
+
+  async applyCoupon(applyCouponDto: ApplyCouponDto) {
+    const { bookingId, couponCode } = applyCouponDto;
+    const code = couponCode.trim().toUpperCase();
+
+    const booking = await this.bookingModel.findById(bookingId);
+    if (!booking) {
+      throw new HttpException('Booking not found', 404);
+    }
+    if (booking.paymentStatus === 'completed') {
+      throw new HttpException(
+        'Cannot apply a coupon to a booking that is already paid',
+        400,
+      );
+    }
+    if (booking.couponCode) {
+      throw new HttpException(
+        'A coupon has already been applied to this booking',
+        400,
+      );
+    }
+
+    const coupon = await this.couponModel.findOne({ couponCode: code });
+    if (!coupon) {
+      throw new HttpException('Invalid coupon code', 400);
+    }
+    if (coupon.status === 'inactive') {
+      throw new HttpException('This coupon is not active', 400);
+    }
+    if (coupon.expiryDate && coupon.expiryDate < new Date()) {
+      throw new HttpException('This coupon has expired', 400);
+    }
+    if (
+      coupon.usegeLimit !== undefined &&
+      (coupon.usegeCount ?? 0) >= coupon.usegeLimit
+    ) {
+      throw new HttpException('This coupon has reached its usage limit', 400);
+    }
+
+    booking.couponCode = coupon.couponCode;
+    await booking.save();
+
+    coupon.usegeCount = (coupon.usegeCount ?? 0) + 1;
+    await coupon.save();
+
+    return booking;
   }
 }

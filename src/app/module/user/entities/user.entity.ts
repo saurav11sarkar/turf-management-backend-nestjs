@@ -55,7 +55,7 @@ export class User {
   profilePicture!: string;
 
   @Prop()
-  dateOfBirth?: Date;
+  turfName!: string;
 
   @Prop()
   otp?: string;
