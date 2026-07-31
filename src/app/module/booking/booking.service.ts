@@ -6,6 +6,7 @@ import paginationHelper, { IOptions } from '../../helpers/pagenation';
 import { IFilterParams } from '../../helpers/pick';
 import sendMailer from '../../helpers/sendMailer';
 import { Coupon, CouponDocument } from '../coupon/entities/coupon.entity';
+import { Payment, PaymentDocument } from '../payment/entities/payment.entity';
 import {
   isDateKeyBeyondAdvanceWindow,
   isDateKeyPast,
@@ -29,6 +30,7 @@ export class BookingService {
   constructor(
     @InjectModel(Booking.name) private bookingModel: Model<BookingDocument>,
     @InjectModel(Coupon.name) private couponModel: Model<CouponDocument>,
+    @InjectModel(Payment.name) private paymentModel: Model<PaymentDocument>,
     private readonly slotService: SlotService,
   ) {}
 
@@ -168,7 +170,9 @@ export class BookingService {
     bookingId: string,
     confirmBookingDto: ConfirmBookingDto,
   ) {
-    const booking = await this.bookingModel.findById(bookingId);
+    const booking = await this.bookingModel
+      .findById(bookingId)
+      .populate('user', 'fullName address city country');
     if (!booking) {
       throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
     }
@@ -178,15 +182,18 @@ export class BookingService {
         HttpStatus.BAD_REQUEST,
       );
     }
-    if (booking.isBooked) {
+    if (booking.paymentStatus === 'completed') {
       throw new HttpException(
-        'Booking already confirmed',
+        'Payment already confirmed for this booking',
         HttpStatus.BAD_REQUEST,
       );
     }
 
+    // Locks the slot immediately — no admin approval needed. An admin can still
+    // reverse this via cancelPayment if the transaction turns out to be invalid.
     booking.paymentAmount = confirmBookingDto.paymentAmount;
     booking.transactionId = confirmBookingDto.transactionId;
+    booking.paymentStatus = 'completed';
     booking.isBooked = true;
 
     try {
@@ -200,6 +207,34 @@ export class BookingService {
       }
       throw err;
     }
+
+    await this.paymentModel.create({
+      useremail: booking.email,
+      bookingId,
+      transactionId: confirmBookingDto.transactionId,
+      amount: confirmBookingDto.paymentAmount,
+      paymentType: 'booking',
+      status: 'completed',
+    });
+
+    const paymentSummary = await this.toPaymentSummary(
+      booking.paymentAmount,
+      booking.basePrice,
+      booking.couponCode,
+    );
+
+    await sendMailer(
+      booking.email,
+      'Payment Confirmed - Booking Successful',
+      this.buildPaymentEmail({
+        title: 'Payment Confirmed',
+        accentColor: '#16a34a',
+        message:
+          'Great news! Your payment has been confirmed and your slot is booked.',
+        booking,
+        paymentSummary,
+      }),
+    );
 
     return this.withPaymentSummary(booking);
   }
@@ -258,57 +293,6 @@ export class BookingService {
     return booking;
   }
 
-  async confirmPayment(bookingId: string) {
-    const booking = await this.bookingModel
-      .findById(bookingId)
-      .populate('user', 'fullName address city country');
-    if (!booking) {
-      throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
-    }
-    if (booking.paymentStatus === 'completed') {
-      throw new HttpException(
-        'Payment already confirmed',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    booking.paymentStatus = 'completed';
-    booking.isBooked = true;
-
-    try {
-      await booking.save();
-    } catch (err: unknown) {
-      if ((err as { code?: number }).code === DUPLICATE_KEY_ERROR_CODE) {
-        throw new HttpException(
-          'This slot was just booked by someone else',
-          HttpStatus.CONFLICT,
-        );
-      }
-      throw err;
-    }
-
-    const paymentSummary = await this.toPaymentSummary(
-      booking.paymentAmount,
-      booking.basePrice,
-      booking.couponCode,
-    );
-
-    await sendMailer(
-      booking.email,
-      'Payment Confirmed - Booking Successful',
-      this.buildPaymentEmail({
-        title: 'Payment Confirmed',
-        accentColor: '#16a34a',
-        message:
-          'Great news! Your payment has been confirmed and your slot is booked.',
-        booking,
-        paymentSummary,
-      }),
-    );
-
-    return this.withPaymentSummary(booking);
-  }
-
   async cancelPayment(bookingId: string) {
     const booking = await this.bookingModel
       .findById(bookingId)
@@ -325,6 +309,12 @@ export class BookingService {
       booking.paymentAmount,
       booking.basePrice,
       booking.couponCode,
+    );
+
+    await this.paymentModel.findOneAndUpdate(
+      { bookingId, transactionId: booking.transactionId },
+      { paymentStatus: 'cancelled' },
+      { upsert: true },
     );
 
     await sendMailer(

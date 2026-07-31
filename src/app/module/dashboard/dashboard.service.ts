@@ -1,102 +1,165 @@
 import { Injectable } from '@nestjs/common';
-
 import { InjectModel } from '@nestjs/mongoose';
-import { User, UserDocument } from '../user/entities/user.entity';
 import { Model } from 'mongoose';
-import { Payment, PaymentDocument } from '../payment/entities/payment.entity';
+import { Booking, BookingDocument } from '../booking/entities/booking.entity';
+import {
+  parseDateKey,
+  parseSlotStartMinutes,
+  todayDateKey,
+} from '../slot/helpers/date.helper';
+import { SlotService } from '../slot/slot.service';
+import { User, UserDocument } from '../user/entities/user.entity';
+
+const MONTH_LABELS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+export interface MonthlyBookingRevenue {
+  month: string;
+  bookings: number;
+  revenue: number;
+}
 
 @Injectable()
 export class DashboardService {
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
-    @InjectModel(Payment.name)
-    private readonly paymentModel: Model<PaymentDocument>,
+    @InjectModel(Booking.name)
+    private readonly bookingModel: Model<BookingDocument>,
+    private readonly slotService: SlotService,
   ) {}
 
   async dashboardOverView() {
-    const totalUser = await this.userModel.countDocuments();
-    const activeUser = await this.userModel.countDocuments({
-      status: 'active',
-    });
-    const suspended = await this.userModel.countDocuments({
-      status: 'suspended',
-    });
+    const { date: todayDate } = parseDateKey(todayDateKey());
 
-    const totalEarning = await this.paymentModel.aggregate([
-      {
-        $match: {
-          status: 'completed',
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          total: { $sum: '$amount' },
-        },
-      },
+    const [
+      totalBooking,
+      todayBooking,
+      pendingPayment,
+      confirmedPayment,
+      activeUsers,
+      revenueResult,
+    ] = await Promise.all([
+      this.bookingModel.countDocuments(),
+      this.bookingModel.countDocuments({ date: todayDate, isBooked: true }),
+      this.bookingModel.countDocuments({ paymentStatus: 'pending' }),
+      this.bookingModel.countDocuments({ paymentStatus: 'completed' }),
+      this.userModel.countDocuments({ status: 'active' }),
+      this.bookingModel.aggregate([
+        { $match: { paymentStatus: 'completed' } },
+        { $group: { _id: null, total: { $sum: '$paymentAmount' } } },
+      ]),
     ]);
 
     return {
-      totalUser,
-      activeUser,
-      suspended,
-      totalEarning: totalEarning[0]?.total || 0,
+      totalBooking,
+      todayBooking,
+      pendingPayment,
+      confirmedPayment,
+      activeUsers,
+      totalRevenue: revenueResult[0]?.total || 0,
     };
   }
 
-  async getTotalEarningChart(year?: number) {
-    const targetYear = year ?? new Date().getFullYear();
-
-    const result = await this.paymentModel.aggregate([
+  // Shared by bookingsRevenueTrend (line chart) and monthlyPerformance (bar chart) —
+  // both charts plot the same per-month bookings/revenue numbers.
+  private async getMonthlyBookingRevenue(
+    year: number,
+  ): Promise<MonthlyBookingRevenue[]> {
+    const result = await this.bookingModel.aggregate([
       {
         $match: {
-          status: 'completed',
-          createdAt: {
-            $gte: new Date(`${targetYear}-01-01`),
-            $lte: new Date(`${targetYear}-12-31T23:59:59`),
+          paymentStatus: 'completed',
+          date: {
+            $gte: new Date(`${year}-01-01`),
+            $lte: new Date(`${year}-12-31T23:59:59`),
           },
         },
       },
       {
         $group: {
-          _id: { month: { $month: '$createdAt' } },
-          totalRevenue: { $sum: '$amount' },
+          _id: { month: { $month: '$date' } },
+          bookings: { $sum: 1 },
+          revenue: { $sum: '$paymentAmount' },
         },
       },
       { $sort: { '_id.month': 1 } },
     ]);
 
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-
-    const chartData = months.map((label, i) => {
+    return MONTH_LABELS.map((month, i) => {
       const found = result.find((r) => r._id.month === i + 1);
-      const totalRevenue = found
-        ? Number(Number(found.totalRevenue).toFixed(2))
-        : 0;
-      return { month: label, totalRevenue };
+      return {
+        month,
+        bookings: found?.bookings ?? 0,
+        revenue: found ? Number(Number(found.revenue).toFixed(2)) : 0,
+      };
     });
+  }
 
-    const totalYearRevenue = chartData.reduce((s, d) => s + d.totalRevenue, 0);
+  async bookingsRevenueTrend(year?: number) {
+    const targetYear = year ?? new Date().getFullYear();
+    const chartData = await this.getMonthlyBookingRevenue(targetYear);
 
-    return {
-      year: targetYear,
-      summary: {
-        totalRevenue: Number(totalYearRevenue.toFixed(2)),
-      },
-      chartData,
-    };
+    const summary = chartData.reduce(
+      (acc, d) => ({
+        totalBookings: acc.totalBookings + d.bookings,
+        totalRevenue: Number((acc.totalRevenue + d.revenue).toFixed(2)),
+      }),
+      { totalBookings: 0, totalRevenue: 0 },
+    );
+
+    return { year: targetYear, summary, chartData };
+  }
+
+  async slotDistribution() {
+    const bookings = await this.bookingModel
+      .find({ isBooked: true })
+      .select('slotTime')
+      .lean();
+
+    let morning = 0;
+    let evening = 0;
+    let night = 0;
+
+    for (const booking of bookings) {
+      const startMinutes = parseSlotStartMinutes(booking.slotTime);
+      if (startMinutes < 6 * 60 || startMinutes >= 21 * 60) {
+        night += 1;
+      } else if (startMinutes < 12 * 60) {
+        morning += 1;
+      } else {
+        evening += 1;
+      }
+    }
+
+    const { availableSlots } =
+      await this.slotService.getAvailability(todayDateKey());
+
+    return { morning, evening, night, available: availableSlots };
+  }
+
+  async monthlyPerformance(year?: number) {
+    const targetYear = year ?? new Date().getFullYear();
+    const currentMonthLabel =
+      targetYear === new Date().getFullYear()
+        ? MONTH_LABELS[new Date().getMonth()]
+        : null;
+
+    const chartData = (await this.getMonthlyBookingRevenue(targetYear)).map(
+      (d) => ({ ...d, isCurrentMonth: d.month === currentMonthLabel }),
+    );
+
+    return { year: targetYear, chartData };
   }
 }

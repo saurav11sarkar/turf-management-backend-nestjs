@@ -5,22 +5,23 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import config from './app/config';
 import { AuthModule } from './app/module/auth/auth.module';
-import { SlotModule } from './app/module/slot/slot.module';
-import { ReviewModule } from './app/module/review/review.module';
 import { BookingModule } from './app/module/booking/booking.module';
 import { CouponModule } from './app/module/coupon/coupon.module';
+import { DashboardModule } from './app/module/dashboard/dashboard.module';
+import { PaymentModule } from './app/module/payment/payment.module';
+import { ReviewModule } from './app/module/review/review.module';
+import { SlotModule } from './app/module/slot/slot.module';
+import { UserModule } from './app/module/user/user.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     MongooseModule.forRoot(config.mongoUri),
-    // UserModule,
+    UserModule,
     AuthModule,
     // ContactModule,
-    // DashboardModule,
-    // SubscribeModule,
-    // PaymentModule,
-    // WebhookModule,
+    DashboardModule,
+    PaymentModule,
     SlotModule,
     ReviewModule,
     BookingModule,

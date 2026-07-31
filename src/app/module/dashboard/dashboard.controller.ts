@@ -6,9 +6,9 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { DashboardService } from './dashboard.service';
 import { ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import AuthGuard from 'src/app/middlewares/auth.guard';
+import { DashboardService } from './dashboard.service';
 
 @Controller('dashboard')
 export class DashboardController {
@@ -30,18 +30,58 @@ export class DashboardController {
     };
   }
 
-  @Get('chart')
-  @HttpCode(HttpStatus.OK)
+  @Get('bookings-revenue-trend')
   @ApiOperation({
-    summary: 'Total earning chart — monthly revenue, commission & payout',
+    summary: 'Get monthly bookings & revenue trend (for the trend line chart)',
   })
-  @ApiQuery({ name: 'year', required: false, type: Number, example: 2026 })
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin'))
-  async getTotalEarningChart(@Query('year') year?: string) {
-    const data = await this.dashboardService.getTotalEarningChart(
+  @ApiQuery({ name: 'year', required: false, type: Number })
+  @HttpCode(HttpStatus.OK)
+  async bookingsRevenueTrend(@Query('year') year?: string) {
+    const result = await this.dashboardService.bookingsRevenueTrend(
       year ? Number(year) : undefined,
     );
-    return { message: 'Total earning chart fetched successfully', data };
+
+    return {
+      message: 'Bookings & revenue trend retrieved successfully',
+      data: result,
+    };
+  }
+
+  @Get('slot-distribution')
+  @ApiOperation({
+    summary:
+      'Get booked slot distribution by time of day (Morning/Evening/Night) plus today’s available slot count',
+  })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
+  @HttpCode(HttpStatus.OK)
+  async slotDistribution() {
+    const result = await this.dashboardService.slotDistribution();
+
+    return {
+      message: 'Slot distribution retrieved successfully',
+      data: result,
+    };
+  }
+
+  @Get('monthly-performance')
+  @ApiOperation({
+    summary: 'Get monthly bookings & revenue performance (for the bar chart)',
+  })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
+  @ApiQuery({ name: 'year', required: false, type: Number })
+  @HttpCode(HttpStatus.OK)
+  async monthlyPerformance(@Query('year') year?: string) {
+    const result = await this.dashboardService.monthlyPerformance(
+      year ? Number(year) : undefined,
+    );
+
+    return {
+      message: 'Monthly performance retrieved successfully',
+      data: result,
+    };
   }
 }

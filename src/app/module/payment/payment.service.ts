@@ -1,163 +1,36 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Payment, PaymentDocument } from './entities/payment.entity';
-import { Model, Types } from 'mongoose';
-import { User, UserDocument } from '../user/entities/user.entity';
-import {
-  Subscribe,
-  SubscribeDocument,
-} from '../subscribe/entities/subscribe.entity';
-import Stripe from 'stripe';
-import config from 'src/app/config';
+import { Model } from 'mongoose';
 import { IFilterParams } from 'src/app/helpers/pick';
 import paginationHelper, { IOptions } from 'src/app/helpers/pagenation';
+import sendMailer from 'src/app/helpers/sendMailer';
+import { CreatePaymentDto } from './dto/create-payment.dto';
+import { Payment, PaymentDocument } from './entities/payment.entity';
 
 @Injectable()
 export class PaymentService {
-  private readonly stripe?: Stripe;
-
   constructor(
     @InjectModel(Payment.name)
     private readonly paymentModel: Model<PaymentDocument>,
-    @InjectModel(User.name)
-    private readonly userModel: Model<UserDocument>,
-    @InjectModel(Subscribe.name)
-    private readonly subscribeModel: Model<SubscribeDocument>,
-  ) {
-    if (config.stripe.secretKey) {
-      this.stripe = new Stripe(config.stripe.secretKey);
-    }
-  }
+  ) {}
 
-  private getStripeClient() {
-    if (!this.stripe) {
-      throw new HttpException('Stripe is not configured', 500);
-    }
-
-    return this.stripe;
-  }
-
-  async paySubscribe(userId: string, subscribeId: string) {
-    const stripe = this.getStripeClient();
-
-    // 1. Validate user
-    const user = await this.userModel.findById(userId);
-    if (!user) throw new HttpException('User not found', 404);
-
-    // 2. Validate plan
-    const plan = await this.subscribeModel.findById(subscribeId);
-    if (!plan) throw new HttpException('Subscription plan not found', 404);
-
-    // 3. Block if already completed
-    const existingCompleted = await this.paymentModel.findOne({
-      user: user._id,
-      subscribe: plan._id,
-      status: 'completed',
-    });
-    if (existingCompleted) {
-      throw new HttpException('You already have this subscription', 400);
-    }
-
-    // 4. Reuse pending PaymentIntent if still usable
-    const existingPending = await this.paymentModel.findOne({
-      user: user._id,
-      subscribe: plan._id,
-      status: 'pending',
-    });
-
-    if (existingPending?.stripePaymentIntentId) {
-      const existingPI = await stripe.paymentIntents.retrieve(
-        existingPending.stripePaymentIntentId,
-      );
-      if (
-        existingPI.status !== 'succeeded' &&
-        existingPI.status !== 'canceled'
-      ) {
-        return {
-          clientSecret: existingPI.client_secret,
-          paymentIntentId: existingPI.id,
-          amount: plan.price,
-        };
-      }
-    }
-
-    // 5. Create new PaymentIntent
-    const amountInCents = Math.round(plan.price * 100);
-
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: amountInCents,
-      currency: 'usd',
-      payment_method_types: ['card'],
-      receipt_email: user.email,
-      metadata: {
-        userId: user._id.toString(),
-        subscribeId: plan._id.toString(),
-        paymentType: 'subscription',
-        price: plan.price.toString(),
-      },
-    });
-
-    // 6. Save / update payment record in DB
-    if (existingPending) {
-      existingPending.stripePaymentIntentId = paymentIntent.id;
-      existingPending.amount = plan.price;
-      await existingPending.save();
-    } else {
-      await this.paymentModel.create({
-        user: user._id,
-        subscribe: plan._id,
-        stripePaymentIntentId: paymentIntent.id,
-        amount: plan.price,
-        paymentType: 'subscription',
-        status: 'pending',
-      });
-    }
-
-    return {
-      clientSecret: paymentIntent.client_secret,
-      paymentIntentId: paymentIntent.id,
-      amount: plan.price,
-    };
+  async createPayment(createPaymentDto: CreatePaymentDto) {
+    return this.paymentModel.create(createPaymentDto);
   }
 
   async getAllPayment(params: IFilterParams, options: IOptions) {
     const { limit, page, skip, sortBy, sortOrder } = paginationHelper(options);
 
-    const userSearchAbleFields = ['paymentType', 'status'];
+    const searchAbleFields = ['useremail', 'paymentType', 'status'];
 
     const { searchTerm, ...filterData } = params;
 
     const whereConditions: Record<string, unknown> = {};
-    const orConditions: Record<string, unknown>[] = [];
 
     if (searchTerm) {
-      orConditions.push(
-        ...userSearchAbleFields.map((field) => ({
-          [field]: { $regex: searchTerm, $options: 'i' },
-        })),
-      );
-    }
-
-    let userIds: Types.ObjectId[] = [];
-    if (searchTerm) {
-      const users = await this.userModel
-        .find({
-          $or: [
-            { fullName: { $regex: searchTerm, $options: 'i' } },
-            { email: { $regex: searchTerm, $options: 'i' } },
-          ],
-        })
-        .select('_id');
-
-      userIds = users.map((user) => user._id);
-    }
-
-    if (userIds.length > 0) {
-      orConditions.push({ user: { $in: userIds } });
-    }
-
-    if (orConditions.length > 0) {
-      whereConditions.$or = orConditions;
+      whereConditions.$or = searchAbleFields.map((field) => ({
+        [field]: { $regex: searchTerm, $options: 'i' },
+      }));
     }
 
     if (Object.keys(filterData).length) {
@@ -168,13 +41,11 @@ export class PaymentService {
 
     const total = await this.paymentModel.countDocuments(whereConditions);
 
-    const users = await this.paymentModel
+    const data = await this.paymentModel
       .find(whereConditions)
       .skip(skip)
       .limit(limit)
-      .sort({ [sortBy]: sortOrder })
-      .populate('user')
-      .populate('subscribe');
+      .sort({ [sortBy]: sortOrder });
 
     return {
       meta: {
@@ -182,20 +53,55 @@ export class PaymentService {
         limit,
         total,
       },
-      data: users,
+      data,
     };
   }
 
   async getSinglePayment(id: string) {
-    const payment = await this.paymentModel
-      .findById(id)
-      .populate('user')
-      .populate('subscribe');
+    const payment = await this.paymentModel.findById(id);
 
     if (!payment) {
       throw new HttpException('Payment not found', 404);
     }
 
+    return payment;
+  }
+
+  async cancelPayment(id: string) {
+    const payment = await this.paymentModel.findById(id);
+    if (!payment) {
+      throw new HttpException('Payment not found', 404);
+    }
+    if (payment.status === 'cancelled') {
+      throw new HttpException('Payment already cancelled', 400);
+    }
+
+    payment.status = 'cancelled';
+    await payment.save();
+
+    await sendMailer(
+      payment.useremail,
+      'Payment Cancelled',
+      `
+      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
+        <div style="background:#dc2626; padding: 20px; text-align:center;">
+          <h2 style="color:#ffffff; margin:0;">Payment Cancelled</h2>
+        </div>
+        <div style="padding: 24px; color:#111827;">
+          <p>Your payment of ৳${payment.amount} has been cancelled.</p>
+        </div>
+      </div>
+      `,
+    );
+
+    return payment;
+  }
+
+  async deletePayment(id: string) {
+    const payment = await this.paymentModel.findByIdAndDelete(id);
+    if (!payment) {
+      throw new HttpException('Payment not found', 404);
+    }
     return payment;
   }
 }

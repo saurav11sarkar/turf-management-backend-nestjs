@@ -85,7 +85,10 @@ export class BookingController {
   }
 
   @Patch(':bookingId/confirm')
-  @ApiOperation({ summary: 'Submit payment details to confirm booking' })
+  @ApiOperation({
+    summary:
+      'Submit payment details and lock the slot immediately (an admin can still cancel it via cancel-payment)',
+  })
   @HttpCode(HttpStatus.OK)
   async confirmBooking(
     @Param('bookingId') bookingId: string,
@@ -96,7 +99,7 @@ export class BookingController {
       confirmBookingDto,
     );
     return {
-      message: `Booking confirmed successfully. ${formatPaymentNote(result)}`,
+      message: `Payment confirmed and your slot is booked. ${formatPaymentNote(result)}`,
       data: result,
     };
   }
@@ -176,22 +179,6 @@ export class BookingController {
     const result = await this.bookingService.deleteBooking(bookingId);
     return {
       message: 'Booking deleted successfully',
-      data: result,
-    };
-  }
-
-  @Patch(':bookingId/confirm-payment')
-  @ApiOperation({
-    summary:
-      'Confirm payment for a booking (locks the slot and emails the customer with amount, slot time and location)',
-  })
-  @ApiBearerAuth('access-token')
-  @UseGuards(AuthGuard('admin'))
-  @HttpCode(HttpStatus.OK)
-  async confirmPayment(@Param('bookingId') bookingId: string) {
-    const result = await this.bookingService.confirmPayment(bookingId);
-    return {
-      message: `Payment confirmed successfully. ${formatPaymentNote(result)}`,
       data: result,
     };
   }

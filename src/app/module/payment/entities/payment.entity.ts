@@ -1,31 +1,31 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import mongoose, { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument } from 'mongoose';
 
 export type PaymentDocument = HydratedDocument<Payment>;
 
 @Schema({ timestamps: true })
 export class Payment {
-  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true })
-  user!: Types.ObjectId;
+  @Prop()
+  useremail!: string;
 
-  @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'Subscribe' })
-  subscribe!: Types.ObjectId;
+  @Prop()
+  bookingId!: string;
+
+  @Prop()
+  transactionId!: string;
 
   @Prop()
   amount!: number;
 
-  @Prop({ default: 'subscription' })
+  @Prop({ default: 'booking' })
   paymentType!: string;
 
   @Prop({
     type: String,
-    enum: ['pending', 'completed', 'failed', 'refunded'],
+    enum: ['pending', 'completed', 'cancelled'],
     default: 'pending',
   })
   status!: string;
-
-  @Prop()
-  stripePaymentIntentId!: string;
 }
 
 export const PaymentSchema = SchemaFactory.createForClass(Payment);

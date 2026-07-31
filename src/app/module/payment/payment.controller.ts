@@ -1,45 +1,40 @@
 import {
+  Body,
   Controller,
-  Post,
-  Param,
-  Req,
-  UseGuards,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
 } from '@nestjs/common';
-import { PaymentService } from './payment.service';
-import type { Request } from 'express';
 import {
   ApiBearerAuth,
   ApiOperation,
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import AuthGuard from 'src/app/middlewares/auth.guard';
+import type { Request } from 'express';
 import pick from 'src/app/helpers/pick';
+import AuthGuard from 'src/app/middlewares/auth.guard';
+import { CreatePaymentDto } from './dto/create-payment.dto';
+import { PaymentService } from './payment.service';
 
 @ApiTags('payment')
 @Controller('payment')
 export class PaymentController {
   constructor(private readonly paymentService: PaymentService) {}
 
-  @Post(':subscribeId')
-  @ApiOperation({
-    summary: 'Create payment intent for subscription',
-  })
-  @ApiBearerAuth('access-token')
-  @UseGuards(AuthGuard('user'))
-  async paySubscribe(
-    @Req() req: Request,
-    @Param('subscribeId') subscribeId: string,
-  ) {
-    const result = await this.paymentService.paySubscribe(
-      req.user!.id,
-      subscribeId,
-    );
+  @Post()
+  @ApiOperation({ summary: 'Create a payment record' })
+  @HttpCode(HttpStatus.CREATED)
+  async createPayment(@Body() createPaymentDto: CreatePaymentDto) {
+    const result = await this.paymentService.createPayment(createPaymentDto);
     return {
-      message: 'Payment intent created successfully',
+      message: 'Payment created successfully',
       data: result,
     };
   }
@@ -111,11 +106,41 @@ export class PaymentController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get payment by id' })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
   @HttpCode(HttpStatus.OK)
   async getSinglePayment(@Param('id') id: string) {
     const result = await this.paymentService.getSinglePayment(id);
     return {
       message: 'Payment retrieved successfully',
+      data: result,
+    };
+  }
+
+  @Patch(':id/cancel')
+  @ApiOperation({
+    summary: 'Cancel a payment (marks as cancelled and emails the user)',
+  })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
+  @HttpCode(HttpStatus.OK)
+  async cancelPayment(@Param('id') id: string) {
+    const result = await this.paymentService.cancelPayment(id);
+    return {
+      message: 'Payment cancelled successfully',
+      data: result,
+    };
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete a payment record' })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
+  @HttpCode(HttpStatus.OK)
+  async deletePayment(@Param('id') id: string) {
+    const result = await this.paymentService.deletePayment(id);
+    return {
+      message: 'Payment deleted successfully',
       data: result,
     };
   }
