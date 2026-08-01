@@ -128,6 +128,25 @@ export class CouponService {
     coupon.usegeCount = (coupon.usegeCount ?? 0) + 1;
     await coupon.save();
 
-    return booking;
+    const baseAmount = booking.basePrice ?? 0;
+    const discountAmount =
+      coupon.type === 'fixed'
+        ? Math.min(Math.max(coupon.value ?? 0, 0), baseAmount)
+        : Math.min(
+            Math.max((baseAmount * (coupon.value ?? 0)) / 100, 0),
+            baseAmount,
+          );
+
+    return {
+      ...booking.toObject(),
+      baseAmount,
+      discountAmount,
+      totalAmount: Math.max(baseAmount - discountAmount, 0),
+      coupon: {
+        couponCode: coupon.couponCode,
+        type: coupon.type,
+        value: coupon.value,
+      },
+    };
   }
 }
