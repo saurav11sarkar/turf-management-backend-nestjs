@@ -60,7 +60,7 @@ async function bootstrap() {
     swaggerOptions: { persistAuthorization: true },
   });
 
-  await app.listen(config.port,'0.0.0.0', () => {
+  await app.listen(config.port, '0.0.0.0', () => {
     console.log(`Server is running on http://localhost:${config.port}`);
     console.log(`Swagger: http://localhost:${config.port}/api/docs`);
   });
