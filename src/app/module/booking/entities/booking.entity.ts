@@ -43,6 +43,9 @@ export class Booking {
   @Prop({ default: false })
   isBooked!: boolean;
 
+  @Prop({ min: 1 })
+  capacityPosition?: number;
+
   @Prop()
   paymentAmount!: number;
 
@@ -58,11 +61,19 @@ export class Booking {
 
 export const BookingSchema = SchemaFactory.createForClass(Booking);
 
-// One pending/OTP record per email per slot (keeps the sendOtp upsert idempotent)
-BookingSchema.index({ date: 1, slotTime: 1, email: 1 }, { unique: true });
-
-// DB-level lock: only one booking can hold a given date+slotTime at a time
+// Reuse only an unfinished OTP attempt. Confirmed bookings remain separate so
+// the same customer can reserve another place when the slot has capacity.
 BookingSchema.index(
-  { date: 1, slotTime: 1 },
+  { date: 1, slotTime: 1, email: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { isBooked: false },
+    name: 'date_1_slotTime_1_email_1_pending',
+  },
+);
+
+// DB-level lock: each confirmed booking occupies one numbered capacity position.
+BookingSchema.index(
+  { date: 1, slotTime: 1, capacityPosition: 1 },
   { unique: true, partialFilterExpression: { isBooked: true } },
 );

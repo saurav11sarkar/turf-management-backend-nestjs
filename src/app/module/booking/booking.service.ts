@@ -1,4 +1,9 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  OnModuleInit,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import buildWhereConditions from '../../helpers/buildWhereConditions';
@@ -8,6 +13,7 @@ import sendMailer from '../../helpers/sendMailer';
 import { Coupon, CouponDocument } from '../coupon/entities/coupon.entity';
 import { Payment, PaymentDocument } from '../payment/entities/payment.entity';
 import {
+  formatDateKey,
   isDateKeyBeyondAdvanceWindow,
   isDateKeyPast,
   isSlotTimeInPast,
@@ -26,13 +32,72 @@ const OTP_EXPIRY_MINUTES = 10;
 const DUPLICATE_KEY_ERROR_CODE = 11000;
 
 @Injectable()
-export class BookingService {
+export class BookingService implements OnModuleInit {
   constructor(
     @InjectModel(Booking.name) private bookingModel: Model<BookingDocument>,
     @InjectModel(Coupon.name) private couponModel: Model<CouponDocument>,
     @InjectModel(Payment.name) private paymentModel: Model<PaymentDocument>,
     private readonly slotService: SlotService,
   ) {}
+
+  async onModuleInit() {
+    await this.bookingModel.updateMany(
+      { isBooked: true, capacityPosition: { $exists: false } },
+      { $set: { capacityPosition: 1 } },
+    );
+
+    const legacyIndex = (await this.bookingModel.collection.indexes()).find(
+      (index) =>
+        index.unique === true &&
+        Object.keys(index.key).length === 2 &&
+        index.key.date === 1 &&
+        index.key.slotTime === 1,
+    );
+    if (legacyIndex?.name) {
+      try {
+        await this.bookingModel.collection.dropIndex(legacyIndex.name);
+      } catch (error: unknown) {
+        if ((error as { code?: number }).code !== 27) throw error;
+      }
+    }
+
+    const legacyCustomerIndex = (
+      await this.bookingModel.collection.indexes()
+    ).find(
+      (index) =>
+        index.unique === true &&
+        !index.partialFilterExpression &&
+        Object.keys(index.key).length === 3 &&
+        index.key.date === 1 &&
+        index.key.slotTime === 1 &&
+        index.key.email === 1,
+    );
+    if (legacyCustomerIndex?.name) {
+      try {
+        await this.bookingModel.collection.dropIndex(legacyCustomerIndex.name);
+      } catch (error: unknown) {
+        if ((error as { code?: number }).code !== 27) throw error;
+      }
+    }
+
+    await this.bookingModel.collection.createIndex(
+      { date: 1, slotTime: 1, email: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { isBooked: false },
+        name: 'date_1_slotTime_1_email_1_pending',
+      },
+    );
+
+    await this.bookingModel.collection.createIndex(
+      { date: 1, slotTime: 1, capacityPosition: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { isBooked: true },
+        name: 'date_1_slotTime_1_capacityPosition_1',
+      },
+    );
+  }
 
   private generateOtp() {
     return Math.floor(100000 + Math.random() * 900000).toString();
@@ -67,12 +132,12 @@ export class BookingService {
     }
 
     const { date } = parseDateKey(dateKey);
-    const activeBooking = await this.bookingModel.findOne({
+    const activeBookings = await this.bookingModel.countDocuments({
       date,
       slotTime,
       isBooked: true,
     });
-    if (activeBooking) {
+    if (activeBookings >= (slot.capacity ?? 1)) {
       throw new HttpException('Slot is not available', HttpStatus.BAD_REQUEST);
     }
 
@@ -88,17 +153,26 @@ export class BookingService {
     const otpExpiry = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
 
     const booking = await this.bookingModel.findOneAndUpdate(
-      { date, slotTime, email: customer.email },
+      { date, slotTime, email: customer.email, isBooked: { $ne: true } },
       {
-        date,
-        slotTime,
-        durationMinutes: slot.durationMinutes,
-        basePrice: slot.basePrice,
-        user: slot.user,
-        ...customer,
-        otp,
-        otpExpiry,
-        isVerified: false,
+        $set: {
+          date,
+          slotTime,
+          durationMinutes: slot.durationMinutes,
+          basePrice: slot.basePrice,
+          user: slot.user,
+          ...customer,
+          otp,
+          otpExpiry,
+          isVerified: false,
+          isBooked: false,
+          paymentStatus: 'pending',
+        },
+        $unset: {
+          capacityPosition: 1,
+          paymentAmount: 1,
+          transactionId: 1,
+        },
       },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );
@@ -191,25 +265,55 @@ export class BookingService {
 
     // Locks the slot immediately — no admin approval needed. An admin can still
     // reverse this via cancelPayment if the transaction turns out to be invalid.
-    booking.paymentAmount = confirmBookingDto.paymentAmount;
-    booking.transactionId = confirmBookingDto.transactionId;
-    booking.paymentStatus = 'completed';
-    booking.isBooked = true;
+    const slot = await this.assertBookable(
+      formatDateKey(booking.date),
+      booking.slotTime,
+    );
+    let confirmedBooking: BookingDocument | null = null;
 
-    try {
-      await booking.save();
-    } catch (err: unknown) {
-      if ((err as { code?: number }).code === DUPLICATE_KEY_ERROR_CODE) {
-        throw new HttpException(
-          'This slot was just booked by someone else',
-          HttpStatus.CONFLICT,
-        );
+    for (let position = 1; position <= (slot.capacity ?? 1); position += 1) {
+      try {
+        confirmedBooking = await this.bookingModel
+          .findOneAndUpdate(
+            { _id: booking._id, isBooked: { $ne: true } },
+            {
+              $set: {
+                paymentAmount: confirmBookingDto.paymentAmount,
+                transactionId: confirmBookingDto.transactionId,
+                paymentStatus: 'completed',
+                isBooked: true,
+                capacityPosition: position,
+              },
+            },
+            { new: true, runValidators: true },
+          )
+          .populate('user', 'fullName address city country');
+        if (confirmedBooking) break;
+      } catch (err: unknown) {
+        if ((err as { code?: number }).code !== DUPLICATE_KEY_ERROR_CODE) {
+          throw err;
+        }
       }
-      throw err;
     }
 
+    if (!confirmedBooking) {
+      const latest = await this.bookingModel.findById(booking._id);
+      if (latest?.paymentStatus === 'completed') {
+        throw new HttpException(
+          'Payment already confirmed for this booking',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      throw new HttpException(
+        'This slot was just fully booked',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const completedBooking = confirmedBooking;
+
     await this.paymentModel.create({
-      useremail: booking.email,
+      useremail: completedBooking.email,
       bookingId,
       transactionId: confirmBookingDto.transactionId,
       amount: confirmBookingDto.paymentAmount,
@@ -218,25 +322,25 @@ export class BookingService {
     });
 
     const paymentSummary = await this.toPaymentSummary(
-      booking.paymentAmount,
-      booking.basePrice,
-      booking.couponCode,
+      completedBooking.paymentAmount,
+      completedBooking.basePrice,
+      completedBooking.couponCode,
     );
 
     await sendMailer(
-      booking.email,
+      completedBooking.email,
       'Payment Confirmed - Booking Successful',
       this.buildPaymentEmail({
         title: 'Payment Confirmed',
         accentColor: '#16a34a',
         message:
           'Great news! Your payment has been confirmed and your slot is booked.',
-        booking,
+        booking: completedBooking,
         paymentSummary,
       }),
     );
 
-    return this.withPaymentSummary(booking);
+    return this.withPaymentSummary(completedBooking);
   }
 
   async getAllBookings(params: IFilterParams, options: IOptions) {
@@ -303,6 +407,7 @@ export class BookingService {
 
     booking.paymentStatus = 'failed';
     booking.isBooked = false;
+    booking.capacityPosition = undefined;
     await booking.save();
 
     const paymentSummary = await this.toPaymentSummary(
@@ -313,7 +418,7 @@ export class BookingService {
 
     await this.paymentModel.findOneAndUpdate(
       { bookingId, transactionId: booking.transactionId },
-      { paymentStatus: 'cancelled' },
+      { status: 'cancelled' },
       { upsert: true },
     );
 

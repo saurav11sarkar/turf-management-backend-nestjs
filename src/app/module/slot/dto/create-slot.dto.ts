@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsIn, IsNumber, IsOptional, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  Min,
+} from 'class-validator';
 import { Day, SLOT_TIMES } from '../constants';
 
 export class CreateSlotDto {
@@ -31,4 +38,10 @@ export class CreateSlotDto {
   @IsNumber()
   @Min(0)
   basePrice?: number;
+
+  @ApiPropertyOptional({ example: 1, default: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  capacity?: number;
 }

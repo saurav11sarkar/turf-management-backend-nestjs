@@ -45,6 +45,7 @@ export class SlotService {
               user: new Types.ObjectId(userId),
               durationMinutes: dto.durationMinutes ?? 90,
               basePrice: dto.basePrice ?? 0,
+              capacity: dto.capacity ?? 1,
             },
           },
           upsert: true,
@@ -127,12 +128,21 @@ export class SlotService {
         .lean(),
     ]);
 
-    const bookedSet = new Set(bookings.map((b) => b.slotTime));
+    const bookedCounts = bookings.reduce<Record<string, number>>(
+      (counts, booking) => {
+        counts[booking.slotTime] = (counts[booking.slotTime] ?? 0) + 1;
+        return counts;
+      },
+      {},
+    );
     const past = isDateKeyPast(dateKey);
 
     const result = rules
       .map((rule) => {
-        const isBooked = bookedSet.has(rule.slotTime);
+        const capacity = rule.capacity ?? 1;
+        const bookedCount = bookedCounts[rule.slotTime] ?? 0;
+        const spotsLeft = Math.max(capacity - bookedCount, 0);
+        const isBooked = spotsLeft === 0;
         const isPast = past || isSlotTimeInPast(dateKey, rule.slotTime);
         let reason: 'available' | 'booked' | 'past' = 'available';
         if (isBooked) reason = 'booked';
@@ -143,6 +153,9 @@ export class SlotService {
           slotTime: rule.slotTime,
           durationMinutes: rule.durationMinutes,
           basePrice: rule.basePrice,
+          capacity,
+          bookedCount,
+          spotsLeft,
           available: reason === 'available',
           isBooked,
           reason,
@@ -169,6 +182,9 @@ export class SlotService {
       totalSlots: result.length,
       availableSlots: result.filter((s) => s.available).length,
       bookedSlots: result.filter((s) => s.isBooked).length,
+      totalCapacity: result.reduce((sum, slot) => sum + slot.capacity, 0),
+      bookedBookings: result.reduce((sum, slot) => sum + slot.bookedCount, 0),
+      availableSpots: result.reduce((sum, slot) => sum + slot.spotsLeft, 0),
       slots: filtered,
     };
   }
