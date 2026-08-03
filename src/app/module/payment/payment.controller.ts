@@ -48,7 +48,8 @@ export class PaymentController {
     required: false,
     type: String,
     example: '',
-    description: 'Search by ',
+    description:
+      'Search by payment ID, booking ID, transaction ID, email, type, or status',
   })
   @ApiQuery({
     name: 'paymentType',

@@ -1,6 +1,6 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { IFilterParams } from 'src/app/helpers/pick';
 import paginationHelper, { IOptions } from 'src/app/helpers/pagenation';
 import sendMailer from 'src/app/helpers/sendMailer';
@@ -21,16 +21,30 @@ export class PaymentService {
   async getAllPayment(params: IFilterParams, options: IOptions) {
     const { limit, page, skip, sortBy, sortOrder } = paginationHelper(options);
 
-    const searchAbleFields = ['useremail', 'paymentType', 'status'];
+    const searchAbleFields = [
+      'bookingId',
+      'transactionId',
+      'useremail',
+      'paymentType',
+      'status',
+    ];
 
     const { searchTerm, ...filterData } = params;
 
     const whereConditions: Record<string, unknown> = {};
 
     if (searchTerm) {
-      whereConditions.$or = searchAbleFields.map((field) => ({
-        [field]: { $regex: searchTerm, $options: 'i' },
-      }));
+      const searchConditions: Record<string, unknown>[] = searchAbleFields.map(
+        (field) => ({
+          [field]: { $regex: searchTerm, $options: 'i' },
+        }),
+      );
+
+      if (Types.ObjectId.isValid(searchTerm)) {
+        searchConditions.push({ _id: new Types.ObjectId(searchTerm) });
+      }
+
+      whereConditions.$or = searchConditions;
     }
 
     if (Object.keys(filterData).length) {

@@ -393,13 +393,22 @@ export class BookingService {
   }
 
   private async withPaymentSummary(booking: BookingDocument) {
-    return {
-      ...booking.toObject(),
-      ...(await this.toPaymentSummary(
+    const [paymentSummary, payment] = await Promise.all([
+      this.toPaymentSummary(
         booking.paymentAmount,
         booking.basePrice,
         booking.couponCode,
-      )),
+      ),
+      this.paymentModel
+        .findOne({ bookingId: booking._id.toString() })
+        .sort({ createdAt: -1 })
+        .select('_id'),
+    ]);
+
+    return {
+      ...booking.toObject(),
+      ...paymentSummary,
+      paymentId: payment?._id.toString() ?? null,
     };
   }
 
