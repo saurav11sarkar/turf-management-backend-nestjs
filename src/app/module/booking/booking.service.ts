@@ -533,12 +533,8 @@ export class BookingService implements OnModuleInit {
       day: 'numeric',
     });
 
-    const owner = booking.user as unknown as
-      { address?: string; city?: string; country?: string } | undefined;
-    const location =
-      [owner?.address, owner?.city, owner?.country]
-        .filter(Boolean)
-        .join(', ') || 'Not specified';
+    const owner = booking.user as unknown as { address?: string } | undefined;
+    const location = owner?.address || 'Not specified';
 
     const { totalAmount, paidAmount, dueAmount, discountAmount } =
       paymentSummary;

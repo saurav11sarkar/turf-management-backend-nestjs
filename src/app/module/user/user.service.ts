@@ -1,6 +1,7 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User, UserDocument } from './entities/user.entity';
 import { Model } from 'mongoose';
@@ -100,7 +101,9 @@ export class UserService {
   }
 
   async getProfile(id: string) {
-    const result = await this.userModel.findById(id);
+    const result = await this.userModel
+      .findById(id)
+      .select('email password turfName phoneNumber address');
     if (!result) {
       throw new HttpException('User not found', 404);
     }
@@ -109,18 +112,21 @@ export class UserService {
 
   async updateMyProfile(
     id: string,
-    updateUserDto: UpdateUserDto,
+    updateProfileDto: UpdateProfileDto,
     file?: Express.Multer.File,
   ) {
     const user = await this.userModel.findById(id);
     if (!user) {
       throw new HttpException('User not found', 404);
     }
+    const updateData: UpdateProfileDto & { profilePicture?: string } = {
+      ...updateProfileDto,
+    };
     if (file) {
       const uploadedFile = await fileUpload.uploadToCloudinary(file);
-      updateUserDto.profilePicture = uploadedFile.url;
+      updateData.profilePicture = uploadedFile.url;
     }
-    const result = await this.userModel.findByIdAndUpdate(id, updateUserDto, {
+    const result = await this.userModel.findByIdAndUpdate(id, updateData, {
       new: true,
     });
     return result;
