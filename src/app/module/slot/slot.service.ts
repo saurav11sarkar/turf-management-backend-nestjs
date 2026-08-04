@@ -141,12 +141,17 @@ export class SlotService {
       .map((rule) => {
         const capacity = rule.capacity ?? 1;
         const bookedCount = bookedCounts[rule.slotTime] ?? 0;
-        const spotsLeft = Math.max(capacity - bookedCount, 0);
-        const isBooked = spotsLeft === 0;
         const isPast = past || isSlotTimeInPast(dateKey, rule.slotTime);
-        let reason: 'available' | 'booked' | 'past' = 'available';
-        if (isBooked) reason = 'booked';
-        else if (isPast) reason = 'past';
+        const remainingCapacity = Math.max(capacity - bookedCount, 0);
+
+        // Past slots must look fully booked to every client, even when nobody
+        // actually booked them. Keep bookedCount unchanged so reporting still
+        // reflects real bookings rather than time-based unavailability.
+        const spotsLeft = isPast ? 0 : remainingCapacity;
+        const isBooked = isPast || spotsLeft === 0;
+        const reason: 'available' | 'booked' = isBooked
+          ? 'booked'
+          : 'available';
 
         return {
           id: `${dateKey}__${rule.slotTime}`,
@@ -158,6 +163,7 @@ export class SlotService {
           spotsLeft,
           available: reason === 'available',
           isBooked,
+          isPast,
           reason,
         };
       })
@@ -168,7 +174,8 @@ export class SlotService {
 
     let filtered = result;
     if (onlyAvailable) filtered = filtered.filter((s) => s.available);
-    if (status) filtered = filtered.filter((s) => s.reason === status);
+    if (status === 'past') filtered = filtered.filter((s) => s.isPast);
+    else if (status) filtered = filtered.filter((s) => s.reason === status);
     if (search) {
       const term = search.trim().toLowerCase();
       filtered = filtered.filter((s) =>
