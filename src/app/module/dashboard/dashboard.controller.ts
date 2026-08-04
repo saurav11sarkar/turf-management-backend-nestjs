@@ -2,13 +2,22 @@ import {
   Controller,
   Get,
   HttpCode,
+  HttpException,
   HttpStatus,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import AuthGuard from 'src/app/middlewares/auth.guard';
-import { DashboardService } from './dashboard.service';
+import { DashboardService, OverviewPeriod } from './dashboard.service';
+
+const OVERVIEW_PERIODS: OverviewPeriod[] = [
+  'today',
+  'week',
+  'month',
+  'year',
+  'all',
+];
 
 @Controller('dashboard')
 export class DashboardController {
@@ -16,13 +25,29 @@ export class DashboardController {
 
   @Get('overview')
   @ApiOperation({
-    summary: 'Get dashboard overview data',
+    summary:
+      'Get dashboard overview data, optionally scoped to a time period',
   })
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin'))
+  @ApiQuery({
+    name: 'period',
+    required: false,
+    enum: OVERVIEW_PERIODS,
+    description: 'Defaults to "all" (all-time)',
+  })
   @HttpCode(HttpStatus.OK)
-  async dashboardOverview() {
-    const result = await this.dashboardService.dashboardOverView();
+  async dashboardOverview(@Query('period') period?: string) {
+    if (period && !OVERVIEW_PERIODS.includes(period as OverviewPeriod)) {
+      throw new HttpException(
+        `period must be one of: ${OVERVIEW_PERIODS.join(', ')}`,
+        400,
+      );
+    }
+
+    const result = await this.dashboardService.dashboardOverView(
+      period as OverviewPeriod | undefined,
+    );
 
     return {
       message: 'Dashboard overview retrieved successfully',

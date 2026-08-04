@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Booking, BookingDocument } from '../booking/entities/booking.entity';
 import {
+  localNow,
   parseDateKey,
   parseSlotStartMinutes,
   todayDateKey,
@@ -31,6 +32,8 @@ export interface MonthlyBookingRevenue {
   revenue: number;
 }
 
+export type OverviewPeriod = 'today' | 'week' | 'month' | 'year' | 'all';
+
 @Injectable()
 export class DashboardService {
   constructor(
@@ -40,8 +43,48 @@ export class DashboardService {
     private readonly slotService: SlotService,
   ) {}
 
-  async dashboardOverView() {
+  // Calendar-aligned range (Bangladesh local time) for the requested period.
+  // Returns null for 'all', meaning "no date filter" (all-time).
+  private getPeriodDateRange(
+    period: OverviewPeriod,
+  ): { start: Date; end: Date } | null {
+    if (period === 'all') return null;
+
+    const now = localNow();
+    const y = now.getUTCFullYear();
+    const m = now.getUTCMonth();
+    const d = now.getUTCDate();
+
+    if (period === 'today') {
+      const start = new Date(Date.UTC(y, m, d));
+      return { start, end: start };
+    }
+
+    if (period === 'week') {
+      const weekday = now.getUTCDay(); // 0 = Sunday
+      const start = new Date(Date.UTC(y, m, d - weekday));
+      const end = new Date(Date.UTC(y, m, d - weekday + 6));
+      return { start, end };
+    }
+
+    if (period === 'month') {
+      const start = new Date(Date.UTC(y, m, 1));
+      const end = new Date(Date.UTC(y, m + 1, 0));
+      return { start, end };
+    }
+
+    // year
+    const start = new Date(Date.UTC(y, 0, 1));
+    const end = new Date(Date.UTC(y, 11, 31));
+    return { start, end };
+  }
+
+  async dashboardOverView(period: OverviewPeriod = 'all') {
     const { date: todayDate } = parseDateKey(todayDateKey());
+    const range = this.getPeriodDateRange(period);
+    const dateFilter = range
+      ? { date: { $gte: range.start, $lte: range.end } }
+      : {};
 
     const [
       totalBooking,
@@ -51,18 +94,25 @@ export class DashboardService {
       activeUsers,
       revenueResult,
     ] = await Promise.all([
-      this.bookingModel.countDocuments(),
+      this.bookingModel.countDocuments(dateFilter),
       this.bookingModel.countDocuments({ date: todayDate, isBooked: true }),
-      this.bookingModel.countDocuments({ paymentStatus: 'pending' }),
-      this.bookingModel.countDocuments({ paymentStatus: 'completed' }),
+      this.bookingModel.countDocuments({
+        ...dateFilter,
+        paymentStatus: 'pending',
+      }),
+      this.bookingModel.countDocuments({
+        ...dateFilter,
+        paymentStatus: 'completed',
+      }),
       this.userModel.countDocuments({ status: 'active' }),
       this.bookingModel.aggregate([
-        { $match: { paymentStatus: 'completed' } },
+        { $match: { ...dateFilter, paymentStatus: 'completed' } },
         { $group: { _id: null, total: { $sum: '$paymentAmount' } } },
       ]),
     ]);
 
     return {
+      period,
       totalBooking,
       todayBooking,
       pendingPayment,
