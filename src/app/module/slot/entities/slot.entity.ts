@@ -22,6 +22,9 @@ export class Slot {
 
   @Prop({ default: 0 })
   basePrice!: number;
+
+  @Prop({ default: 1, min: 1 })
+  capacity!: number;
 }
 
 export const SlotSchema = SchemaFactory.createForClass(Slot);
