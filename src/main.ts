@@ -19,7 +19,7 @@ async function bootstrap() {
 
   app.use(cookieParser());
   app.enableCors({
-    origin: config.corsOrigin === '*' ? true : config.corsOrigin,
+    origin: true,
     credentials: true,
   });
 
