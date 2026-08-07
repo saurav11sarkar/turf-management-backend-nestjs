@@ -173,23 +173,26 @@ export class DashboardService {
   }
 
   async slotDistribution() {
-    const bookings = await this.bookingModel
-      .find({ isBooked: true })
-      .select('slotTime')
-      .lean();
+    const bookings = await this.bookingModel.aggregate<{
+      _id: string;
+      count: number;
+    }>([
+      { $match: { isBooked: true } },
+      { $group: { _id: '$slotTime', count: { $sum: 1 } } },
+    ]);
 
     let morning = 0;
     let evening = 0;
     let night = 0;
 
     for (const booking of bookings) {
-      const startMinutes = parseSlotStartMinutes(booking.slotTime);
+      const startMinutes = parseSlotStartMinutes(booking._id);
       if (startMinutes < 6 * 60 || startMinutes >= 21 * 60) {
-        night += 1;
+        night += booking.count;
       } else if (startMinutes < 12 * 60) {
-        morning += 1;
+        morning += booking.count;
       } else {
-        evening += 1;
+        evening += booking.count;
       }
     }
 

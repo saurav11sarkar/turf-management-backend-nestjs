@@ -77,3 +77,8 @@ BookingSchema.index(
   { date: 1, slotTime: 1, capacityPosition: 1 },
   { unique: true, partialFilterExpression: { isBooked: true } },
 );
+
+// Dashboard, admin filters, and newest-first lists use these fields together.
+BookingSchema.index({ paymentStatus: 1, date: 1 });
+BookingSchema.index({ isBooked: 1, slotTime: 1 });
+BookingSchema.index({ createdAt: -1 });
