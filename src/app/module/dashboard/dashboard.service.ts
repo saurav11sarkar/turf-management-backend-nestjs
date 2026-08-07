@@ -33,9 +33,15 @@ export interface MonthlyBookingRevenue {
 }
 
 export type OverviewPeriod = 'today' | 'week' | 'month' | 'year' | 'all';
+const ANALYTICS_CACHE_MS = 30_000;
 
 @Injectable()
 export class DashboardService {
+  private readonly monthlyRevenueCache = new Map<
+    number,
+    { expiresAt: number; request: Promise<MonthlyBookingRevenue[]> }
+  >();
+
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(Booking.name)
@@ -126,6 +132,25 @@ export class DashboardService {
   // both charts plot the same per-month bookings/revenue numbers.
   private async getMonthlyBookingRevenue(
     year: number,
+    force = false,
+  ): Promise<MonthlyBookingRevenue[]> {
+    const cached = this.monthlyRevenueCache.get(year);
+    if (!force && cached && cached.expiresAt > Date.now())
+      return cached.request;
+
+    const request = this.queryMonthlyBookingRevenue(year).catch((error) => {
+      this.monthlyRevenueCache.delete(year);
+      throw error;
+    });
+    this.monthlyRevenueCache.set(year, {
+      expiresAt: Date.now() + ANALYTICS_CACHE_MS,
+      request,
+    });
+    return request;
+  }
+
+  private async queryMonthlyBookingRevenue(
+    year: number,
   ): Promise<MonthlyBookingRevenue[]> {
     const result = await this.bookingModel.aggregate([
       {
@@ -214,5 +239,41 @@ export class DashboardService {
     );
 
     return { year: targetYear, chartData };
+  }
+
+  async dashboardSummary(
+    period: OverviewPeriod = 'all',
+    year = new Date().getFullYear(),
+    force = false,
+  ) {
+    const [overview, chartData, distribution] = await Promise.all([
+      this.dashboardOverView(period),
+      this.getMonthlyBookingRevenue(year, force),
+      this.slotDistribution(),
+    ]);
+    const summary = chartData.reduce(
+      (acc, item) => ({
+        totalBookings: acc.totalBookings + item.bookings,
+        totalRevenue: Number((acc.totalRevenue + item.revenue).toFixed(2)),
+      }),
+      { totalBookings: 0, totalRevenue: 0 },
+    );
+    const currentMonthLabel =
+      year === new Date().getFullYear()
+        ? MONTH_LABELS[new Date().getMonth()]
+        : null;
+
+    return {
+      overview,
+      trend: { year, summary, chartData },
+      distribution,
+      performance: {
+        year,
+        chartData: chartData.map((item) => ({
+          ...item,
+          isCurrentMonth: item.month === currentMonthLabel,
+        })),
+      },
+    };
   }
 }
