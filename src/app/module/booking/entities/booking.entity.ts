@@ -80,5 +80,6 @@ BookingSchema.index(
 
 // Dashboard, admin filters, and newest-first lists use these fields together.
 BookingSchema.index({ paymentStatus: 1, date: 1 });
+BookingSchema.index({ paymentStatus: 1, createdAt: -1 });
 BookingSchema.index({ isBooked: 1, slotTime: 1 });
 BookingSchema.index({ createdAt: -1 });

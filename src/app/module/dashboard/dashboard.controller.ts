@@ -23,10 +23,43 @@ const OVERVIEW_PERIODS: OverviewPeriod[] = [
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
+  @Get('summary')
+  @ApiOperation({ summary: 'Get all dashboard analytics in one request' })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
+  @ApiQuery({ name: 'period', required: false, enum: OVERVIEW_PERIODS })
+  @ApiQuery({ name: 'year', required: false, type: Number })
+  @HttpCode(HttpStatus.OK)
+  async dashboardSummary(
+    @Query('period') period?: string,
+    @Query('year') year?: string,
+    @Query('refresh') refresh?: string,
+  ) {
+    if (period && !OVERVIEW_PERIODS.includes(period as OverviewPeriod)) {
+      throw new HttpException(
+        `period must be one of: ${OVERVIEW_PERIODS.join(', ')}`,
+        400,
+      );
+    }
+    const parsedYear = year ? Number(year) : undefined;
+    if (parsedYear !== undefined && !Number.isInteger(parsedYear)) {
+      throw new HttpException('year must be a valid integer', 400);
+    }
+
+    const result = await this.dashboardService.dashboardSummary(
+      period as OverviewPeriod | undefined,
+      parsedYear,
+      refresh === '1',
+    );
+    return {
+      message: 'Dashboard analytics retrieved successfully',
+      data: result,
+    };
+  }
+
   @Get('overview')
   @ApiOperation({
-    summary:
-      'Get dashboard overview data, optionally scoped to a time period',
+    summary: 'Get dashboard overview data, optionally scoped to a time period',
   })
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin'))

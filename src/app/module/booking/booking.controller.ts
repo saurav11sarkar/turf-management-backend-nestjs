@@ -122,6 +122,7 @@ export class BookingController {
   @HttpCode(HttpStatus.OK)
   async getAllBookings(@Req() req: Request) {
     const filters = pick(req.query, [
+      'searchTerm',
       'fullName',
       'mobileNumber',
       'email',

@@ -53,13 +53,15 @@ export class PaymentService {
       }));
     }
 
-    const total = await this.paymentModel.countDocuments(whereConditions);
-
-    const data = await this.paymentModel
-      .find(whereConditions)
-      .skip(skip)
-      .limit(limit)
-      .sort({ [sortBy]: sortOrder });
+    const [total, data] = await Promise.all([
+      this.paymentModel.countDocuments(whereConditions),
+      this.paymentModel
+        .find(whereConditions)
+        .sort({ [sortBy]: sortOrder })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+    ]);
 
     return {
       meta: {

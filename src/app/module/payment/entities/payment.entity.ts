@@ -32,3 +32,6 @@ export const PaymentSchema = SchemaFactory.createForClass(Payment);
 
 PaymentSchema.index({ status: 1, createdAt: -1 });
 PaymentSchema.index({ paymentType: 1, createdAt: -1 });
+PaymentSchema.index({ bookingId: 1, createdAt: -1 });
+PaymentSchema.index({ createdAt: -1 });
+PaymentSchema.index({ amount: -1 });

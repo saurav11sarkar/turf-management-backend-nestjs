@@ -5,7 +5,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import buildWhereConditions from '../../helpers/buildWhereConditions';
 import paginationHelper, { IOptions } from '../../helpers/pagenation';
 import { IFilterParams } from '../../helpers/pick';
@@ -345,13 +345,20 @@ export class BookingService implements OnModuleInit {
 
   async getAllBookings(params: IFilterParams, options: IOptions) {
     const { limit, page, skip, sortBy, sortOrder } = paginationHelper(options);
-    const whenCondition = buildWhereConditions(params, [
-      'fullName',
-      'mobileNumber',
-      'email',
-      'paymentStatus',
-      'transactionId',
-    ]);
+    const { searchTerm, ...filterData } = params;
+    const searchConditions: Record<string, unknown>[] = searchTerm
+      ? ['fullName', 'mobileNumber', 'email', 'transactionId'].map((field) => ({
+          [field]: { $regex: searchTerm, $options: 'i' },
+        }))
+      : [];
+    if (searchTerm && Types.ObjectId.isValid(searchTerm)) {
+      searchConditions.push({ _id: new Types.ObjectId(searchTerm) });
+    }
+    const whenCondition = buildWhereConditions(
+      filterData,
+      [],
+      searchConditions.length ? { $or: searchConditions } : {},
+    );
     const [total, bookings] = await Promise.all([
       this.bookingModel.countDocuments(whenCondition),
       this.bookingModel
@@ -360,9 +367,67 @@ export class BookingService implements OnModuleInit {
         .skip(skip)
         .limit(limit),
     ]);
-    const data = await Promise.all(
-      bookings.map((booking) => this.withPaymentSummary(booking)),
+    const couponCodes = [
+      ...new Set(
+        bookings
+          .map((booking) => booking.couponCode)
+          .filter((code): code is string => Boolean(code)),
+      ),
+    ];
+    const bookingIds = bookings.map((booking) => booking._id.toString());
+    const [rawCoupons, rawLatestPayments] = await Promise.all([
+      couponCodes.length
+        ? this.couponModel
+            .find({ couponCode: { $in: couponCodes } })
+            .select('couponCode type value')
+            .lean()
+        : [],
+      bookingIds.length
+        ? this.paymentModel.aggregate<{
+            _id: string;
+            paymentId: Types.ObjectId;
+          }>([
+            { $match: { bookingId: { $in: bookingIds } } },
+            { $sort: { createdAt: -1 } },
+            { $group: { _id: '$bookingId', paymentId: { $first: '$_id' } } },
+          ])
+        : [],
+    ]);
+    const coupons = rawCoupons as Array<
+      Pick<Coupon, 'couponCode' | 'type' | 'value'>
+    >;
+    const latestPayments = rawLatestPayments as Array<{
+      _id: string;
+      paymentId: Types.ObjectId;
+    }>;
+    const couponByCode = new Map<
+      string,
+      Pick<Coupon, 'couponCode' | 'type' | 'value'>
+    >(
+      coupons.map(
+        (coupon): [string, Pick<Coupon, 'couponCode' | 'type' | 'value'>] => [
+          coupon.couponCode,
+          coupon,
+        ],
+      ),
     );
+    const paymentByBookingId = new Map<string, string>(
+      latestPayments.map((payment): [string, string] => [
+        payment._id,
+        payment.paymentId.toString(),
+      ]),
+    );
+    const data = bookings.map((booking) => ({
+      ...booking.toObject(),
+      ...this.buildPaymentSummary(
+        booking.paymentAmount,
+        booking.basePrice,
+        booking.couponCode
+          ? (couponByCode.get(booking.couponCode) ?? null)
+          : null,
+      ),
+      paymentId: paymentByBookingId.get(booking._id.toString()) ?? null,
+    }));
     return {
       data,
       meta: { total, page, limit },
@@ -465,13 +530,21 @@ export class BookingService implements OnModuleInit {
     totalAmount: number | undefined,
     couponCode?: string,
   ) {
-    const baseAmount = totalAmount ?? 0;
     let appliedCoupon: CouponDocument | null = null;
 
     if (couponCode) {
       appliedCoupon = await this.couponModel.findOne({ couponCode });
     }
 
+    return this.buildPaymentSummary(paidAmount, totalAmount, appliedCoupon);
+  }
+
+  private buildPaymentSummary(
+    paidAmount: number | undefined,
+    totalAmount: number | undefined,
+    appliedCoupon: Pick<Coupon, 'couponCode' | 'type' | 'value'> | null,
+  ) {
+    const baseAmount = totalAmount ?? 0;
     const discountAmount = this.calculateDiscountAmount(
       baseAmount,
       appliedCoupon,
