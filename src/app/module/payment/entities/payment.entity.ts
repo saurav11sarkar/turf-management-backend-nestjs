@@ -29,3 +29,6 @@ export class Payment {
 }
 
 export const PaymentSchema = SchemaFactory.createForClass(Payment);
+
+PaymentSchema.index({ status: 1, createdAt: -1 });
+PaymentSchema.index({ paymentType: 1, createdAt: -1 });
