@@ -269,6 +269,17 @@ export class BookingService implements OnModuleInit {
       formatDateKey(booking.date),
       booking.slotTime,
     );
+    const paymentSummary = await this.toPaymentSummary(
+      confirmBookingDto.paymentAmount,
+      booking.basePrice,
+      booking.couponCode,
+    );
+    if (confirmBookingDto.paymentAmount > paymentSummary.totalAmount) {
+      throw new HttpException(
+        'Payment amount cannot exceed the final slot price',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
     let confirmedBooking: BookingDocument | null = null;
 
     for (let position = 1; position <= (slot.capacity ?? 1); position += 1) {
@@ -279,6 +290,8 @@ export class BookingService implements OnModuleInit {
             {
               $set: {
                 paymentAmount: confirmBookingDto.paymentAmount,
+                totalAmount: paymentSummary.totalAmount,
+                discountAmount: paymentSummary.discountAmount,
                 transactionId: confirmBookingDto.transactionId,
                 paymentStatus: 'completed',
                 isBooked: true,
@@ -320,12 +333,6 @@ export class BookingService implements OnModuleInit {
       paymentType: 'booking',
       status: 'completed',
     });
-
-    const paymentSummary = await this.toPaymentSummary(
-      completedBooking.paymentAmount,
-      completedBooking.basePrice,
-      completedBooking.couponCode,
-    );
 
     await sendMailer(
       completedBooking.email,
@@ -417,17 +424,20 @@ export class BookingService implements OnModuleInit {
         payment.paymentId.toString(),
       ]),
     );
-    const data = bookings.map((booking) => ({
-      ...booking.toObject(),
-      ...this.buildPaymentSummary(
+    const data = bookings.map((booking) => {
+      const summary = this.buildPaymentSummary(
         booking.paymentAmount,
         booking.basePrice,
         booking.couponCode
           ? (couponByCode.get(booking.couponCode) ?? null)
           : null,
-      ),
-      paymentId: paymentByBookingId.get(booking._id.toString()) ?? null,
-    }));
+      );
+      return {
+        ...booking.toObject(),
+        ...this.withStoredTotals(booking, summary),
+        paymentId: paymentByBookingId.get(booking._id.toString()) ?? null,
+      };
+    });
     return {
       data,
       meta: { total, page, limit },
@@ -585,8 +595,28 @@ export class BookingService implements OnModuleInit {
 
     return {
       ...booking.toObject(),
-      ...paymentSummary,
+      ...this.withStoredTotals(booking, paymentSummary),
       paymentId: payment?._id.toString() ?? null,
+    };
+  }
+
+  private withStoredTotals(
+    booking: Pick<Booking, 'totalAmount' | 'discountAmount' | 'paymentAmount'>,
+    summary: ReturnType<BookingService['buildPaymentSummary']>,
+  ) {
+    if (booking.totalAmount === undefined || booking.totalAmount === null) {
+      return summary;
+    }
+    const totalAmount = Math.max(Number(booking.totalAmount) || 0, 0);
+    const paidAmount = Math.max(Number(booking.paymentAmount) || 0, 0);
+    const dueAmount = Math.max(totalAmount - paidAmount, 0);
+    return {
+      ...summary,
+      discountAmount: booking.discountAmount ?? summary.discountAmount,
+      totalAmount,
+      paidAmount,
+      dueAmount,
+      isFullyPaid: dueAmount <= 0,
     };
   }
 

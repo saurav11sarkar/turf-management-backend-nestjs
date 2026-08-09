@@ -49,6 +49,14 @@ export class Booking {
   @Prop()
   paymentAmount!: number;
 
+  // Final payable price captured when payment confirms the booking. Keeping
+  // this snapshot makes historical revenue stable if a coupon changes later.
+  @Prop({ min: 0 })
+  totalAmount?: number;
+
+  @Prop({ min: 0 })
+  discountAmount?: number;
+
   @Prop()
   transactionId!: string;
 
