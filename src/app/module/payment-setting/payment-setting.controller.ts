@@ -82,6 +82,9 @@ export class PaymentSettingController {
     const filters = pick(req.query, [
       'searchTerm',
       'bkashMerchantNumber',
+      'bkashAgentNumber',
+      'rocketAgentNumber',
+      'nagadNumber',
       'status',
     ]);
     const options = pick(req.query, ['page', 'limit', 'sortBy', 'sortOrder']);

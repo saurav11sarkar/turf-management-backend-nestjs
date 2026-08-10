@@ -29,6 +29,9 @@ export class PaymentSettingService {
     const { limit, page, skip, sortBy, sortOrder } = paginationHelper(options);
     const whereConditions = buildWhereConditions(params, [
       'bkashMerchantNumber',
+      'bkashAgentNumber',
+      'rocketAgentNumber',
+      'nagadNumber',
     ]);
 
     const result = await this.paymentSettingModel

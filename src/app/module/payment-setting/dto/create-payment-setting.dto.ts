@@ -12,6 +12,30 @@ export class CreatePaymentSettingDto {
   bkashMerchantNumber?: string;
 
   @ApiPropertyOptional({
+    description: 'bKash agent number',
+    example: '017XXXXXXXX',
+  })
+  @IsOptional()
+  @IsString()
+  bkashAgentNumber?: string;
+
+  @ApiPropertyOptional({
+    description: 'Rocket agent number',
+    example: '018XXXXXXXX',
+  })
+  @IsOptional()
+  @IsString()
+  rocketAgentNumber?: string;
+
+  @ApiPropertyOptional({
+    description: 'Nagad number',
+    example: '019XXXXXXXX',
+  })
+  @IsOptional()
+  @IsString()
+  nagadNumber?: string;
+
+  @ApiPropertyOptional({
     description: 'Minimum booking amount',
     example: 500,
   })

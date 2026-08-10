@@ -293,6 +293,8 @@ export class BookingService implements OnModuleInit {
                 totalAmount: paymentSummary.totalAmount,
                 discountAmount: paymentSummary.discountAmount,
                 transactionId: confirmBookingDto.transactionId,
+                paymentMethod: confirmBookingDto.paymentMethod,
+                senderMobile: confirmBookingDto.senderMobile,
                 paymentStatus: 'completed',
                 isBooked: true,
                 capacityPosition: position,
@@ -330,6 +332,8 @@ export class BookingService implements OnModuleInit {
       bookingId,
       transactionId: confirmBookingDto.transactionId,
       amount: confirmBookingDto.paymentAmount,
+      paymentMethod: confirmBookingDto.paymentMethod,
+      senderMobile: confirmBookingDto.senderMobile,
       paymentType: 'booking',
       status: 'completed',
     });

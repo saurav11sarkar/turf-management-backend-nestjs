@@ -60,6 +60,12 @@ export class Booking {
   @Prop()
   transactionId!: string;
 
+  @Prop({ enum: ['bkash', 'rocket', 'nagad'] })
+  paymentMethod?: string;
+
+  @Prop()
+  senderMobile?: string;
+
   @Prop()
   couponCode?: string;
 
