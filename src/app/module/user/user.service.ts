@@ -103,7 +103,9 @@ export class UserService {
   async getProfile(id: string) {
     const result = await this.userModel
       .findById(id)
-      .select('email password turfName phoneNumber address');
+      .select(
+        'fullName userName email role status turfName phoneNumber address city country profilePicture createdAt updatedAt',
+      );
     if (!result) {
       throw new HttpException('User not found', 404);
     }
@@ -128,6 +130,7 @@ export class UserService {
     }
     const result = await this.userModel.findByIdAndUpdate(id, updateData, {
       new: true,
+      runValidators: true,
     });
     return result;
   }
