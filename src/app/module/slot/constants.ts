@@ -43,4 +43,5 @@ export const WEEKDAY_TO_DAY: Day[] = [
 
 export const DEFAULT_DURATION_MINUTES = 90;
 export const DEFAULT_BASE_PRICE = 0;
-export const MAX_ADVANCE_BOOKING_DAYS = 90;
+// Allow customers to plan seasonal and year-end bookings well in advance.
+export const MAX_ADVANCE_BOOKING_DAYS = 365;

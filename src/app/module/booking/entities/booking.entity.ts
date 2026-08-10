@@ -11,6 +11,9 @@ export class Booking {
   @Prop({ required: true })
   slotTime!: string;
 
+  @Prop({ min: 0, max: 1439 })
+  slotStartMinutes?: number;
+
   @Prop({ default: 90 })
   durationMinutes!: number;
 
@@ -66,6 +69,9 @@ export class Booking {
   @Prop()
   senderMobile?: string;
 
+  @Prop({ type: Date })
+  confirmedAt?: Date;
+
   @Prop()
   couponCode?: string;
 
@@ -99,4 +105,6 @@ BookingSchema.index(
 BookingSchema.index({ paymentStatus: 1, date: 1 });
 BookingSchema.index({ paymentStatus: 1, createdAt: -1 });
 BookingSchema.index({ isBooked: 1, slotTime: 1 });
+BookingSchema.index({ date: -1, slotStartMinutes: -1 });
+BookingSchema.index({ confirmedAt: -1 });
 BookingSchema.index({ createdAt: -1 });
