@@ -5,8 +5,19 @@ export type PaymentSettingDocument = HydratedDocument<PaymentSetting>;
 
 @Schema({ timestamps: true })
 export class PaymentSetting {
+  // Kept for compatibility with payment settings created before agent numbers
+  // were introduced. New clients use bkashAgentNumber.
   @Prop()
   bkashMerchantNumber!: string;
+
+  @Prop()
+  bkashAgentNumber?: string;
+
+  @Prop()
+  rocketAgentNumber?: string;
+
+  @Prop()
+  nagadNumber?: string;
 
   @Prop()
   minimumBookingAmount!: number;

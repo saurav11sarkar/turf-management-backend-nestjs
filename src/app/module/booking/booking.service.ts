@@ -14,10 +14,13 @@ import { Coupon, CouponDocument } from '../coupon/entities/coupon.entity';
 import { Payment, PaymentDocument } from '../payment/entities/payment.entity';
 import {
   formatDateKey,
+  currentLocalMinutes,
   isDateKeyBeyondAdvanceWindow,
   isDateKeyPast,
   isSlotTimeInPast,
+  parseSlotStartMinutes,
   parseDateKey,
+  todayDateKey,
 } from '../slot/helpers/date.helper';
 import { SlotService } from '../slot/slot.service';
 import {
@@ -45,6 +48,88 @@ export class BookingService implements OnModuleInit {
       { isBooked: true, capacityPosition: { $exists: false } },
       { $set: { capacityPosition: 1 } },
     );
+
+    // Older cancellation logic marked the booking as failed even though its
+    // linked payment was correctly marked cancelled. Repair those records so
+    // the dashboard shows the actual booking outcome.
+    const cancelledBookingIds = (
+      await this.paymentModel.distinct('bookingId', { status: 'cancelled' })
+    ).filter(
+      (bookingId): bookingId is string =>
+        typeof bookingId === 'string' && Types.ObjectId.isValid(bookingId),
+    );
+    if (cancelledBookingIds.length) {
+      await this.bookingModel.updateMany(
+        {
+          _id: { $in: cancelledBookingIds },
+          paymentStatus: 'failed',
+        },
+        { $set: { paymentStatus: 'cancelled' } },
+      );
+    }
+
+    const bookingsWithoutSlotOrder = await this.bookingModel
+      .find({ slotStartMinutes: { $exists: false } })
+      .select('_id slotTime')
+      .lean();
+    if (bookingsWithoutSlotOrder.length) {
+      await this.bookingModel.bulkWrite(
+        bookingsWithoutSlotOrder.map((booking) => ({
+          updateOne: {
+            filter: { _id: booking._id },
+            update: {
+              $set: {
+                slotStartMinutes: parseSlotStartMinutes(booking.slotTime),
+              },
+            },
+          },
+        })),
+      );
+    }
+
+    const bookingsWithoutConfirmationTime = (await this.bookingModel
+      .find({
+        paymentStatus: { $in: ['completed', 'cancelled'] },
+        confirmedAt: { $exists: false },
+      })
+      .select('_id updatedAt')
+      .lean()) as unknown as Array<{
+      _id: Types.ObjectId;
+      updatedAt: Date;
+    }>;
+    if (bookingsWithoutConfirmationTime.length) {
+      const bookingIds = bookingsWithoutConfirmationTime.map((booking) =>
+        booking._id.toString(),
+      );
+      const payments = (await this.paymentModel
+        .find({ bookingId: { $in: bookingIds } })
+        .select('bookingId createdAt')
+        .sort({ createdAt: 1 })
+        .lean()) as unknown as Array<{
+        bookingId: string;
+        createdAt: Date;
+      }>;
+      const confirmationByBooking = new Map<string, Date>();
+      payments.forEach((payment) => {
+        if (!confirmationByBooking.has(payment.bookingId)) {
+          confirmationByBooking.set(payment.bookingId, payment.createdAt);
+        }
+      });
+      await this.bookingModel.bulkWrite(
+        bookingsWithoutConfirmationTime.map((booking) => ({
+          updateOne: {
+            filter: { _id: booking._id },
+            update: {
+              $set: {
+                confirmedAt:
+                  confirmationByBooking.get(booking._id.toString()) ??
+                  booking.updatedAt,
+              },
+            },
+          },
+        })),
+      );
+    }
 
     const legacyIndex = (await this.bookingModel.collection.indexes()).find(
       (index) =>
@@ -158,6 +243,7 @@ export class BookingService implements OnModuleInit {
         $set: {
           date,
           slotTime,
+          slotStartMinutes: parseSlotStartMinutes(slotTime),
           durationMinutes: slot.durationMinutes,
           basePrice: slot.basePrice,
           user: slot.user,
@@ -172,6 +258,9 @@ export class BookingService implements OnModuleInit {
           capacityPosition: 1,
           paymentAmount: 1,
           transactionId: 1,
+          confirmedAt: 1,
+          paymentMethod: 1,
+          senderMobile: 1,
         },
       },
       { upsert: true, new: true, setDefaultsOnInsert: true },
@@ -269,6 +358,17 @@ export class BookingService implements OnModuleInit {
       formatDateKey(booking.date),
       booking.slotTime,
     );
+    const paymentSummary = await this.toPaymentSummary(
+      confirmBookingDto.paymentAmount,
+      booking.basePrice,
+      booking.couponCode,
+    );
+    if (confirmBookingDto.paymentAmount > paymentSummary.totalAmount) {
+      throw new HttpException(
+        'Payment amount cannot exceed the final slot price',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
     let confirmedBooking: BookingDocument | null = null;
 
     for (let position = 1; position <= (slot.capacity ?? 1); position += 1) {
@@ -279,7 +379,12 @@ export class BookingService implements OnModuleInit {
             {
               $set: {
                 paymentAmount: confirmBookingDto.paymentAmount,
+                totalAmount: paymentSummary.totalAmount,
+                discountAmount: paymentSummary.discountAmount,
                 transactionId: confirmBookingDto.transactionId,
+                paymentMethod: confirmBookingDto.paymentMethod,
+                senderMobile: confirmBookingDto.senderMobile,
+                confirmedAt: new Date(),
                 paymentStatus: 'completed',
                 isBooked: true,
                 capacityPosition: position,
@@ -317,15 +422,11 @@ export class BookingService implements OnModuleInit {
       bookingId,
       transactionId: confirmBookingDto.transactionId,
       amount: confirmBookingDto.paymentAmount,
+      paymentMethod: confirmBookingDto.paymentMethod,
+      senderMobile: confirmBookingDto.senderMobile,
       paymentType: 'booking',
       status: 'completed',
     });
-
-    const paymentSummary = await this.toPaymentSummary(
-      completedBooking.paymentAmount,
-      completedBooking.basePrice,
-      completedBooking.couponCode,
-    );
 
     await sendMailer(
       completedBooking.email,
@@ -354,19 +455,55 @@ export class BookingService implements OnModuleInit {
     if (searchTerm && Types.ObjectId.isValid(searchTerm)) {
       searchConditions.push({ _id: new Types.ObjectId(searchTerm) });
     }
-    const whenCondition = buildWhereConditions(
-      filterData,
-      [],
-      searchConditions.length ? { $or: searchConditions } : {},
-    );
-    const [total, bookings] = await Promise.all([
-      this.bookingModel.countDocuments(whenCondition),
-      this.bookingModel
-        .find(whenCondition)
-        .sort({ [sortBy]: sortOrder })
-        .skip(skip)
-        .limit(limit),
-    ]);
+    const extraAndConditions: Record<string, unknown>[] = [];
+    if (searchConditions.length) {
+      extraAndConditions.push({ $or: searchConditions });
+    }
+    if (sortBy === 'confirmedAt') {
+      extraAndConditions.push({ confirmedAt: { $type: 'date' } });
+    }
+    const extraConditions = extraAndConditions.length
+      ? { $and: extraAndConditions }
+      : {};
+    const whenCondition = buildWhereConditions(filterData, [], extraConditions);
+    const sortCondition: Record<string, typeof sortOrder> =
+      sortBy === 'bookingDateTime' || sortBy === 'upcomingDateTime'
+        ? { date: sortOrder, slotStartMinutes: sortOrder, createdAt: sortOrder }
+        : sortBy === 'confirmedAt'
+          ? { confirmedAt: sortOrder, createdAt: sortOrder }
+          : { [sortBy]: sortOrder };
+    let total: number;
+    let bookings: BookingDocument[];
+    // A direct search must cover the complete booking history. The upcoming
+    // restriction applies only while browsing without a search term.
+    if (sortBy === 'upcomingDateTime' && !searchTerm) {
+      const { date: today } = parseDateKey(todayDateKey());
+      const localMinutes = currentLocalMinutes();
+      const futureClause = {
+        $or: [
+          { date: { $gt: today } },
+          { date: today, slotStartMinutes: { $gt: localMinutes } },
+        ],
+      };
+      const futureCondition = { $and: [whenCondition, futureClause] };
+      [total, bookings] = await Promise.all([
+        this.bookingModel.countDocuments(futureCondition),
+        this.bookingModel
+          .find(futureCondition)
+          .sort({ date: 1, slotStartMinutes: 1, createdAt: 1 })
+          .skip(skip)
+          .limit(limit),
+      ]);
+    } else {
+      [total, bookings] = await Promise.all([
+        this.bookingModel.countDocuments(whenCondition),
+        this.bookingModel
+          .find(whenCondition)
+          .sort(sortCondition)
+          .skip(skip)
+          .limit(limit),
+      ]);
+    }
     const couponCodes = [
       ...new Set(
         bookings
@@ -417,17 +554,20 @@ export class BookingService implements OnModuleInit {
         payment.paymentId.toString(),
       ]),
     );
-    const data = bookings.map((booking) => ({
-      ...booking.toObject(),
-      ...this.buildPaymentSummary(
+    const data = bookings.map((booking) => {
+      const summary = this.buildPaymentSummary(
         booking.paymentAmount,
         booking.basePrice,
         booking.couponCode
           ? (couponByCode.get(booking.couponCode) ?? null)
           : null,
-      ),
-      paymentId: paymentByBookingId.get(booking._id.toString()) ?? null,
-    }));
+      );
+      return {
+        ...booking.toObject(),
+        ...this.withStoredTotals(booking, summary),
+        paymentId: paymentByBookingId.get(booking._id.toString()) ?? null,
+      };
+    });
     return {
       data,
       meta: { total, page, limit },
@@ -470,7 +610,7 @@ export class BookingService implements OnModuleInit {
       throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
     }
 
-    booking.paymentStatus = 'failed';
+    booking.paymentStatus = 'cancelled';
     booking.isBooked = false;
     booking.capacityPosition = undefined;
     await booking.save();
@@ -585,8 +725,28 @@ export class BookingService implements OnModuleInit {
 
     return {
       ...booking.toObject(),
-      ...paymentSummary,
+      ...this.withStoredTotals(booking, paymentSummary),
       paymentId: payment?._id.toString() ?? null,
+    };
+  }
+
+  private withStoredTotals(
+    booking: Pick<Booking, 'totalAmount' | 'discountAmount' | 'paymentAmount'>,
+    summary: ReturnType<BookingService['buildPaymentSummary']>,
+  ) {
+    if (booking.totalAmount === undefined || booking.totalAmount === null) {
+      return summary;
+    }
+    const totalAmount = Math.max(Number(booking.totalAmount) || 0, 0);
+    const paidAmount = Math.max(Number(booking.paymentAmount) || 0, 0);
+    const dueAmount = Math.max(totalAmount - paidAmount, 0);
+    return {
+      ...summary,
+      discountAmount: booking.discountAmount ?? summary.discountAmount,
+      totalAmount,
+      paidAmount,
+      dueAmount,
+      isFullyPaid: dueAmount <= 0,
     };
   }
 

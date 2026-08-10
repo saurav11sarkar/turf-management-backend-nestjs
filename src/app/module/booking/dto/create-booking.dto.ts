@@ -1,6 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsEmail, IsNotEmpty, IsNumber, IsString } from 'class-validator';
+import {
+  IsEmail,
+  IsIn,
+  IsNotEmpty,
+  IsNumber,
+  IsString,
+  Min,
+} from 'class-validator';
 
 export class CreateBookingDto {
   @ApiProperty({ example: '2026-08-28', description: 'YYYY-MM-DD' })
@@ -40,6 +47,7 @@ export class ConfirmBookingDto {
   @ApiProperty({ example: 200 })
   @IsNumber()
   @IsNotEmpty()
+  @Min(1)
   @Type(() => Number)
   paymentAmount!: number;
 
@@ -47,4 +55,14 @@ export class ConfirmBookingDto {
   @IsString()
   @IsNotEmpty()
   transactionId!: string;
+
+  @ApiProperty({ example: 'bkash', enum: ['bkash', 'rocket', 'nagad'] })
+  @IsString()
+  @IsIn(['bkash', 'rocket', 'nagad'])
+  paymentMethod!: string;
+
+  @ApiProperty({ example: '017XXXXXXXX' })
+  @IsString()
+  @IsNotEmpty()
+  senderMobile!: string;
 }

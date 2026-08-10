@@ -11,6 +11,9 @@ export class Booking {
   @Prop({ required: true })
   slotTime!: string;
 
+  @Prop({ min: 0, max: 1439 })
+  slotStartMinutes?: number;
+
   @Prop({ default: 90 })
   durationMinutes!: number;
 
@@ -49,13 +52,33 @@ export class Booking {
   @Prop()
   paymentAmount!: number;
 
+  // Final payable price captured when payment confirms the booking. Keeping
+  // this snapshot makes historical revenue stable if a coupon changes later.
+  @Prop({ min: 0 })
+  totalAmount?: number;
+
+  @Prop({ min: 0 })
+  discountAmount?: number;
+
   @Prop()
   transactionId!: string;
+
+  @Prop({ enum: ['bkash', 'rocket', 'nagad'] })
+  paymentMethod?: string;
+
+  @Prop()
+  senderMobile?: string;
+
+  @Prop({ type: Date })
+  confirmedAt?: Date;
 
   @Prop()
   couponCode?: string;
 
-  @Prop({ enum: ['pending', 'completed', 'failed'], default: 'pending' })
+  @Prop({
+    enum: ['pending', 'completed', 'failed', 'cancelled'],
+    default: 'pending',
+  })
   paymentStatus!: string;
 }
 
@@ -82,4 +105,6 @@ BookingSchema.index(
 BookingSchema.index({ paymentStatus: 1, date: 1 });
 BookingSchema.index({ paymentStatus: 1, createdAt: -1 });
 BookingSchema.index({ isBooked: 1, slotTime: 1 });
+BookingSchema.index({ date: -1, slotStartMinutes: -1 });
+BookingSchema.index({ confirmedAt: -1 });
 BookingSchema.index({ createdAt: -1 });

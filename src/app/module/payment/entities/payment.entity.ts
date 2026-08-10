@@ -17,6 +17,12 @@ export class Payment {
   @Prop()
   amount!: number;
 
+  @Prop({ enum: ['bkash', 'rocket', 'nagad'] })
+  paymentMethod?: string;
+
+  @Prop()
+  senderMobile?: string;
+
   @Prop({ default: 'booking' })
   paymentType!: string;
 
