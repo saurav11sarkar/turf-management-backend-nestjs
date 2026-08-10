@@ -69,7 +69,10 @@ export class Booking {
   @Prop()
   couponCode?: string;
 
-  @Prop({ enum: ['pending', 'completed', 'failed'], default: 'pending' })
+  @Prop({
+    enum: ['pending', 'completed', 'failed', 'cancelled'],
+    default: 'pending',
+  })
   paymentStatus!: string;
 }
 

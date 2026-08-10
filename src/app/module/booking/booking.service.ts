@@ -46,6 +46,25 @@ export class BookingService implements OnModuleInit {
       { $set: { capacityPosition: 1 } },
     );
 
+    // Older cancellation logic marked the booking as failed even though its
+    // linked payment was correctly marked cancelled. Repair those records so
+    // the dashboard shows the actual booking outcome.
+    const cancelledBookingIds = (
+      await this.paymentModel.distinct('bookingId', { status: 'cancelled' })
+    ).filter(
+      (bookingId): bookingId is string =>
+        typeof bookingId === 'string' && Types.ObjectId.isValid(bookingId),
+    );
+    if (cancelledBookingIds.length) {
+      await this.bookingModel.updateMany(
+        {
+          _id: { $in: cancelledBookingIds },
+          paymentStatus: 'failed',
+        },
+        { $set: { paymentStatus: 'cancelled' } },
+      );
+    }
+
     const legacyIndex = (await this.bookingModel.collection.indexes()).find(
       (index) =>
         index.unique === true &&
@@ -484,7 +503,7 @@ export class BookingService implements OnModuleInit {
       throw new HttpException('Booking not found', HttpStatus.NOT_FOUND);
     }
 
-    booking.paymentStatus = 'failed';
+    booking.paymentStatus = 'cancelled';
     booking.isBooked = false;
     booking.capacityPosition = undefined;
     await booking.save();
