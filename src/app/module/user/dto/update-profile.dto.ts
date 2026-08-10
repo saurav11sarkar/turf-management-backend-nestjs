@@ -2,6 +2,16 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsString } from 'class-validator';
 
 export class UpdateProfileDto {
+  @ApiPropertyOptional({ example: 'Admin User' })
+  @IsOptional()
+  @IsString()
+  fullName?: string;
+
+  @ApiPropertyOptional({ example: '+8801700000000' })
+  @IsOptional()
+  @IsString()
+  phoneNumber?: string;
+
   @ApiPropertyOptional({ example: '' })
   @IsOptional()
   @IsString()
@@ -12,8 +22,13 @@ export class UpdateProfileDto {
   @IsString()
   address?: string;
 
-  @ApiPropertyOptional({ example: '' })
+  @ApiPropertyOptional({ example: 'Dhaka' })
   @IsOptional()
   @IsString()
-  phoneNumber?: string;
+  city?: string;
+
+  @ApiPropertyOptional({ example: 'Bangladesh' })
+  @IsOptional()
+  @IsString()
+  country?: string;
 }
