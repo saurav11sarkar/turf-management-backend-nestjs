@@ -15,6 +15,7 @@ import { PaymentModule } from './app/module/payment/payment.module';
 import { ReviewModule } from './app/module/review/review.module';
 import { SlotModule } from './app/module/slot/slot.module';
 import { UserModule } from './app/module/user/user.module';
+import { FeatureModule } from './app/module/feature/feature.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { UserModule } from './app/module/user/user.module';
     CouponModule,
     PaymentSettingModule,
     MapModule,
+    FeatureModule,
   ],
   controllers: [AppController],
   providers: [AppService],
