@@ -58,14 +58,14 @@ export class ContactController {
     required: false,
     type: String,
     example: '',
-    description: 'Search by  fullName, email, phoneNumber, message',
+    description: 'Search by  phone, email, location, hours',
   })
   @ApiQuery({
-    name: 'fullName',
+    name: 'phone',
     required: false,
     type: String,
     example: '',
-    description: 'Filter by exact fullName',
+    description: 'Filter by exact phone number',
   })
   @ApiQuery({
     name: 'email',
@@ -75,18 +75,18 @@ export class ContactController {
     description: 'Filter by exact email value',
   })
   @ApiQuery({
-    name: 'phoneNumber',
+    name: 'location',
     required: false,
     type: String,
     example: '',
-    description: 'Filter by phone number',
+    description: 'Filter by location',
   })
   @ApiQuery({
-    name: 'message',
+    name: 'hours',
     required: false,
     type: String,
     example: '',
-    description: 'Message by status value',
+    description: 'Filter by hours',
   })
   @ApiQuery({
     name: 'page',

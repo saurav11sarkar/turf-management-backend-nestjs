@@ -6,13 +6,15 @@ import { AppService } from './app.service';
 import config from './app/config';
 import { AuthModule } from './app/module/auth/auth.module';
 import { BookingModule } from './app/module/booking/booking.module';
+import { ContactModule } from './app/module/contact/contact.module';
 import { CouponModule } from './app/module/coupon/coupon.module';
 import { DashboardModule } from './app/module/dashboard/dashboard.module';
+import { MapModule } from './app/module/map/map.module';
+import { PaymentSettingModule } from './app/module/payment-setting/payment-setting.module';
 import { PaymentModule } from './app/module/payment/payment.module';
 import { ReviewModule } from './app/module/review/review.module';
 import { SlotModule } from './app/module/slot/slot.module';
 import { UserModule } from './app/module/user/user.module';
-import { PaymentSettingModule } from './app/module/payment-setting/payment-setting.module';
 
 @Module({
   imports: [
@@ -20,7 +22,7 @@ import { PaymentSettingModule } from './app/module/payment-setting/payment-setti
     MongooseModule.forRoot(config.mongoUri),
     UserModule,
     AuthModule,
-    // ContactModule,
+    ContactModule,
     DashboardModule,
     PaymentModule,
     SlotModule,
@@ -28,6 +30,7 @@ import { PaymentSettingModule } from './app/module/payment-setting/payment-setti
     BookingModule,
     CouponModule,
     PaymentSettingModule,
+    MapModule,
   ],
   controllers: [AppController],
   providers: [AppService],
