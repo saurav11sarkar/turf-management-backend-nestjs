@@ -1,19 +1,16 @@
 import {
-  Controller,
-  Get,
-  Post,
   Body,
-  Param,
+  Controller,
   Delete,
+  Get,
   HttpCode,
   HttpStatus,
+  Param,
+  Post,
+  Put,
   Req,
   UseGuards,
-  Put,
 } from '@nestjs/common';
-import { ContactService } from './contact.service';
-import { CreateContactDto } from './dto/create-contact.dto';
-import { UpdateContactDto } from './dto/update-contact.dto';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -24,6 +21,9 @@ import {
 import type { Request } from 'express';
 import pick from 'src/app/helpers/pick';
 import AuthGuard from 'src/app/middlewares/auth.guard';
+import { ContactService } from './contact.service';
+import { CreateContactDto } from './dto/create-contact.dto';
+import { UpdateContactDto } from './dto/update-contact.dto';
 
 @ApiTags('contact')
 @Controller('contact')
@@ -51,8 +51,6 @@ export class ContactController {
   @ApiOperation({
     summary: 'get all contacts',
   })
-  @ApiBearerAuth('access-token')
-  @UseGuards(AuthGuard('admin'))
   @ApiQuery({
     name: 'searchTerm',
     required: false,
