@@ -37,6 +37,8 @@ export class ContactController {
   @ApiBody({
     type: CreateContactDto,
   })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
   @HttpCode(HttpStatus.CREATED)
   async createContact(@Body() createContactDto: CreateContactDto) {
     const result = await this.contactService.createContact(createContactDto);
@@ -117,10 +119,10 @@ export class ContactController {
   async getAllContacts(@Req() req: Request) {
     const filters = pick(req.query, [
       'searchTerm',
-      'fullName',
+      'phone',
       'email',
-      'phoneNumber',
-      'message',
+      'location',
+      'hours',
     ]);
     const options = pick(req.query, ['limit', 'page', 'sortBy', 'sortOrder']);
     const result = await this.contactService.getAllContacts(filters, options);
