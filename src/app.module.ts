@@ -16,6 +16,7 @@ import { ReviewModule } from './app/module/review/review.module';
 import { SlotModule } from './app/module/slot/slot.module';
 import { UserModule } from './app/module/user/user.module';
 import { FeatureModule } from './app/module/feature/feature.module';
+import { FeaturedTurfModule } from './app/module/featured-turf/featured-turf.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { FeatureModule } from './app/module/feature/feature.module';
     PaymentSettingModule,
     MapModule,
     FeatureModule,
+    FeaturedTurfModule,
   ],
   controllers: [AppController],
   providers: [AppService],
