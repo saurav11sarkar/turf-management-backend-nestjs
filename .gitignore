@@ -29,7 +29,6 @@ lerna-debug.log*
 *.sublime-workspace
 
 # IDE - VSCode
-.vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
 !.vscode/launch.json
@@ -39,10 +38,6 @@ lerna-debug.log*
 .env.development.local
 .env.test.local
 .env.production.local
-<<<<<<< HEAD
-.env
-=======
->>>>>>> bb80e78938f23132c0eeb7a46c28f45825395a09
 
 # temp directory
 .temp
