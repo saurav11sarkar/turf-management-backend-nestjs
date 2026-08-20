@@ -1,16 +1,20 @@
+
 import {
-  Body,
   Controller,
-  Delete,
   Get,
+  Post,
+  Body,
+  Param,
+  Delete,
   HttpCode,
   HttpStatus,
-  Param,
-  Post,
-  Put,
   Req,
   UseGuards,
+  Put,
 } from '@nestjs/common';
+import { ContactService } from './contact.service';
+import { CreateContactDto } from './dto/create-contact.dto';
+import { UpdateContactDto } from './dto/update-contact.dto';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -21,9 +25,6 @@ import {
 import type { Request } from 'express';
 import pick from 'src/app/helpers/pick';
 import AuthGuard from 'src/app/middlewares/auth.guard';
-import { ContactService } from './contact.service';
-import { CreateContactDto } from './dto/create-contact.dto';
-import { UpdateContactDto } from './dto/update-contact.dto';
 
 @ApiTags('contact')
 @Controller('contact')
@@ -51,19 +52,21 @@ export class ContactController {
   @ApiOperation({
     summary: 'get all contacts',
   })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
   @ApiQuery({
     name: 'searchTerm',
     required: false,
     type: String,
     example: '',
-    description: 'Search by  phone, email, location, hours',
+    description: 'Search by  fullName, email, phoneNumber, message',
   })
   @ApiQuery({
-    name: 'phone',
+    name: 'fullName',
     required: false,
     type: String,
     example: '',
-    description: 'Filter by exact phone number',
+    description: 'Filter by exact fullName',
   })
   @ApiQuery({
     name: 'email',
@@ -73,18 +76,18 @@ export class ContactController {
     description: 'Filter by exact email value',
   })
   @ApiQuery({
-    name: 'location',
+    name: 'phoneNumber',
     required: false,
     type: String,
     example: '',
-    description: 'Filter by location',
+    description: 'Filter by phone number',
   })
   @ApiQuery({
-    name: 'hours',
+    name: 'message',
     required: false,
     type: String,
     example: '',
-    description: 'Filter by hours',
+    description: 'Message by status value',
   })
   @ApiQuery({
     name: 'page',
