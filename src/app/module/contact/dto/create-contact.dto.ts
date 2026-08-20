@@ -1,47 +1,22 @@
-<<<<<<< HEAD
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEmail, IsOptional, IsString } from 'class-validator';
 
 export class CreateContactDto {
-  @ApiPropertyOptional({ example: '' })
+  @ApiPropertyOptional({ example: '01518643073' })
   @IsString()
   phone!: string;
 
-  @ApiPropertyOptional({ example: '' })
+  @ApiPropertyOptional({ example: 'info@turfplay.com' })
   @IsEmail()
   email!: string;
 
-  @ApiPropertyOptional({ example: '' })
+  @ApiPropertyOptional({ example: 'Mirpur-10, Dhaka, Bangladesh' })
   @IsOptional()
   @IsString()
   location!: string;
 
-  @ApiPropertyOptional({ example: '' })
+  @ApiPropertyOptional({ example: '24 hours' })
   @IsOptional()
   @IsString()
   hours!: string;
 }
-=======
-import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsOptional, IsString } from 'class-validator';
-
-export class CreateContactDto {
-  @ApiPropertyOptional({ example: '' })
-  @IsString()
-  fullName!: string;
-
-  @ApiPropertyOptional({ example: '' })
-  @IsEmail()
-  email!: string;
-
-  @ApiPropertyOptional({ example: '' })
-  @IsOptional()
-  @IsString()
-  phoneNumber!: string;
-
-  @ApiPropertyOptional({ example: '' })
-  @IsOptional()
-  @IsString()
-  message!: string;
-}
->>>>>>> bb80e78938f23132c0eeb7a46c28f45825395a09
