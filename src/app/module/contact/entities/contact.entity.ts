@@ -6,16 +6,16 @@ export type ContactDocument = HydratedDocument<Contact>;
 @Schema({ timestamps: true })
 export class Contact {
   @Prop()
-  fullName!: string;
+  phone!: string;
 
   @Prop()
   email!: string;
 
   @Prop()
-  phoneNumber!: string;
+  location!: string;
 
   @Prop()
-  message!: string;
+  hours!: string;
 }
 
 export const ContactSchema = SchemaFactory.createForClass(Contact);

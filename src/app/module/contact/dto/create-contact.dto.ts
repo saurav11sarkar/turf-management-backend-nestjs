@@ -4,7 +4,7 @@ import { IsEmail, IsOptional, IsString } from 'class-validator';
 export class CreateContactDto {
   @ApiPropertyOptional({ example: '' })
   @IsString()
-  fullName!: string;
+  phone!: string;
 
   @ApiPropertyOptional({ example: '' })
   @IsEmail()
@@ -13,10 +13,10 @@ export class CreateContactDto {
   @ApiPropertyOptional({ example: '' })
   @IsOptional()
   @IsString()
-  phoneNumber!: string;
+  location!: string;
 
   @ApiPropertyOptional({ example: '' })
   @IsOptional()
   @IsString()
-  message!: string;
+  hours!: string;
 }
