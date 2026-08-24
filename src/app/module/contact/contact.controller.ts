@@ -31,100 +31,47 @@ export class ContactController {
   constructor(private readonly contactService: ContactService) {}
 
   @Post()
-  @ApiOperation({
-    summary: 'create contact',
-  })
-  @ApiBody({
-    type: CreateContactDto,
-  })
+  @ApiOperation({ summary: 'create contact' })
+  @ApiBody({ type: CreateContactDto })
+  @ApiBearerAuth('access-token')
+  @UseGuards(AuthGuard('admin'))
   @HttpCode(HttpStatus.CREATED)
   async createContact(@Body() createContactDto: CreateContactDto) {
     const result = await this.contactService.createContact(createContactDto);
-
-    return {
-      message: 'Contact create successfully',
-      data: result,
-    };
+    return { message: 'Contact created successfully', data: result };
   }
 
   @Get()
-  @ApiOperation({
-    summary: 'get all contacts',
-  })
-  @ApiQuery({
-    name: 'searchTerm',
-    required: false,
-    type: String,
-    example: '',
-    description: 'Search by  phone, email, location, hours',
-  })
-  @ApiQuery({
-    name: 'phone',
-    required: false,
-    type: String,
-    example: '',
-    description: 'Filter by exact phone number',
-  })
-  @ApiQuery({
-    name: 'email',
-    required: false,
-    type: String,
-    example: '',
-    description: 'Filter by exact email value',
-  })
-  @ApiQuery({
-    name: 'location',
-    required: false,
-    type: String,
-    example: '',
-    description: 'Filter by location',
-  })
-  @ApiQuery({
-    name: 'hours',
-    required: false,
-    type: String,
-    example: '',
-    description: 'Filter by hours',
-  })
-  @ApiQuery({
-    name: 'page',
-    required: false,
-    type: Number,
-    example: 1,
-    description: 'Page number. Default is 1',
-  })
-  @ApiQuery({
-    name: 'limit',
-    required: false,
-    type: Number,
-    example: 10,
-    description: 'Items per page. Default is 10',
-  })
+  @ApiOperation({ summary: 'get all contacts' })
+  @ApiQuery({ name: 'searchTerm', required: false, type: String })
+  @ApiQuery({ name: 'phone', required: false, type: String })
+  @ApiQuery({ name: 'email', required: false, type: String })
+  @ApiQuery({ name: 'location', required: false, type: String })
+  @ApiQuery({ name: 'hours', required: false, type: String })
+  @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, type: Number, example: 10 })
   @ApiQuery({
     name: 'sortBy',
     required: false,
     type: String,
     example: 'createdAt',
-    description: 'Sort field. Default is createdAt',
   })
   @ApiQuery({
     name: 'sortOrder',
     required: false,
     enum: ['asc', 'desc'],
     example: 'desc',
-    description: 'Sort order. Default is desc',
   })
   async getAllContacts(@Req() req: Request) {
     const filters = pick(req.query, [
       'searchTerm',
-      'fullName',
+      'phone',
       'email',
-      'phoneNumber',
-      'message',
+      'location',
+      'hours',
     ]);
     const options = pick(req.query, ['limit', 'page', 'sortBy', 'sortOrder']);
     const result = await this.contactService.getAllContacts(filters, options);
-
     return {
       message: 'Contacts retrieved successfully',
       meta: result.meta,
@@ -133,23 +80,15 @@ export class ContactController {
   }
 
   @Get(':id')
-  @ApiOperation({
-    summary: 'get contact by id',
-  })
+  @ApiOperation({ summary: 'get contact by id' })
   async findContact(@Param('id') id: string) {
     const result = await this.contactService.getSingleContact(id);
-
-    return {
-      message: 'Contact retrieved successfully',
-      data: result,
-    };
+    return { message: 'Contact retrieved successfully', data: result };
   }
 
   @Put(':id')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'update contact by id',
-  })
+  @ApiOperation({ summary: 'update contact by id' })
   @ApiBearerAuth('access-token')
   @ApiBody({ type: UpdateContactDto })
   @UseGuards(AuthGuard('admin'))
@@ -161,26 +100,16 @@ export class ContactController {
       id,
       updateContactDto,
     );
-
-    return {
-      message: 'Contact updated successfully',
-      data: result,
-    };
+    return { message: 'Contact updated successfully', data: result };
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'delete contact by id',
-  })
+  @ApiOperation({ summary: 'delete contact by id' })
   @ApiBearerAuth('access-token')
   @UseGuards(AuthGuard('admin'))
   async deleteContact(@Param('id') id: string) {
     const result = await this.contactService.deleteContact(id);
-
-    return {
-      message: 'Contact deleted successfully',
-      data: result,
-    };
+    return { message: 'Contact deleted successfully', data: result };
   }
 }
