@@ -16,10 +16,7 @@ import { ReviewModule } from './app/module/review/review.module';
 import { SlotModule } from './app/module/slot/slot.module';
 import { UserModule } from './app/module/user/user.module';
 import { FeatureModule } from './app/module/feature/feature.module';
-<<<<<<< HEAD
-=======
 import { FeaturedTurfModule } from './app/module/featured-turf/featured-turf.module';
->>>>>>> fc50e63906d5014ba2b2b4a86b6d6a797fd88a25
 
 @Module({
   imports: [
@@ -37,10 +34,7 @@ import { FeaturedTurfModule } from './app/module/featured-turf/featured-turf.mod
     PaymentSettingModule,
     MapModule,
     FeatureModule,
-<<<<<<< HEAD
-=======
     FeaturedTurfModule,
->>>>>>> fc50e63906d5014ba2b2b4a86b6d6a797fd88a25
   ],
   controllers: [AppController],
   providers: [AppService],
